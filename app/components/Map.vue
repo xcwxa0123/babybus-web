@@ -28,43 +28,79 @@
         />
 
         <!-- 右：地图主画布 -->
-        <div class="map-main">
+        <div class="map-main" :class="{ 'is-satellite': isSatellite }">
             <div ref="mapRef" class="map"></div>
 
-            <!-- 顶部区域面包屑与实时提示 -->
-            <div class="area-bar">
-                <div class="area-trail">
-                    <template v-for="(t, i) in areaTrail" :key="t.adcode + '-' + i">
-                        <span v-if="i" class="area-sep">›</span>
-                        <span
-                            class="area-crumb"
-                            :class="{ current: i === areaTrail.length - 1 }"
-                            :title="t.name"
-                            @click="goToArea(i)"
-                        >
-                            {{ t.name }}
-                        </span>
-                    </template>
+            <!-- 顶部浮层栏：居中区域面包屑 + 右上角底图切换（网格自适应，避免窄屏碰撞） -->
+            <div class="map-top-hud">
+                <div class="area-bar">
+                    <div class="area-trail">
+                        <template v-for="(t, i) in areaTrail" :key="t.adcode + '-' + i">
+                            <span v-if="i" class="area-sep">›</span>
+                            <span
+                                class="area-crumb"
+                                :class="{ current: i === areaTrail.length - 1 }"
+                                :title="t.name"
+                                @click="goToArea(i)"
+                            >
+                                {{ t.name }}
+                            </span>
+                        </template>
+                    </div>
+                    <span class="area-hover">{{ areaHint }}</span>
                 </div>
-                <span class="area-hover">{{ areaHint }}</span>
-            </div>
 
-            <!-- 底图切换：矢量 / 卫星混合 -->
-            <div class="layer-toggle" role="group" aria-label="底图切换">
-                <button
-                    type="button"
-                    :class="{ active: !isSatellite }"
-                    @click="setSatellite(false)"
+                <!-- 底图切换：矢量 / 卫星混合 -->
+                <div
+                    class="layer-toggle"
+                    :class="{ 'is-satellite': isSatellite }"
+                    role="group"
+                    aria-label="底图切换"
                 >
-                    矢量
-                </button>
-                <button
-                    type="button"
-                    :class="{ active: isSatellite }"
-                    @click="setSatellite(true)"
-                >
-                    卫星
-                </button>
+                    <span class="layer-thumb" aria-hidden="true"></span>
+                    <button
+                        type="button"
+                        class="layer-option"
+                        :class="{ active: !isSatellite }"
+                        :aria-pressed="!isSatellite"
+                        @click="setSatellite(false)"
+                    >
+                        <span class="layer-swatch swatch-vector" aria-hidden="true">
+                            <svg viewBox="0 0 18 18" fill="none">
+                                <rect width="18" height="18" rx="4" fill="#FAF6EC" />
+                                <path d="M0 11.5L18 6.5" stroke="#DFD4BE" stroke-width="2.2" />
+                                <path d="M6.5 0L11 18" stroke="#E8DFCD" stroke-width="1.8" />
+                                <path d="M2.5 14C6 12.5 9.5 6.5 15.5 4" stroke="#4A90C4" stroke-width="1.8" stroke-linecap="round" />
+                                <circle cx="15.2" cy="4.2" r="1.5" fill="#4A90C4" />
+                            </svg>
+                        </span>
+                        <span>矢量</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="layer-option"
+                        :class="{ active: isSatellite }"
+                        :aria-pressed="isSatellite"
+                        @click="setSatellite(true)"
+                    >
+                        <span class="layer-swatch swatch-satellite" aria-hidden="true">
+                            <svg viewBox="0 0 18 18" fill="none">
+                                <defs>
+                                    <linearGradient id="satGrad" x1="0" y1="0" x2="18" y2="18" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0" stop-color="#223A30" />
+                                        <stop offset="0.55" stop-color="#355243" />
+                                        <stop offset="1" stop-color="#1E302B" />
+                                    </linearGradient>
+                                </defs>
+                                <rect width="18" height="18" rx="4" fill="url(#satGrad)" />
+                                <path d="M1 4.5C5 3 8 7.5 13 5.5C15 4.7 16.5 3.5 17.5 2.5" stroke="#5E7E67" stroke-width="2" stroke-linecap="round" opacity="0.7" />
+                                <path d="M0 12.5L18 8" stroke="#E9D8B0" stroke-width="1.2" stroke-opacity="0.75" />
+                                <path d="M7.5 0L10.5 18" stroke="#E9D8B0" stroke-width="1" stroke-opacity="0.55" />
+                            </svg>
+                        </span>
+                        <span>卫星</span>
+                    </button>
+                </div>
             </div>
 
             <!-- 点击命中多条线路时的候选弹窗 -->
