@@ -49,6 +49,24 @@
                 <span class="area-hover">{{ areaHint }}</span>
             </div>
 
+            <!-- 底图切换：矢量 / 卫星混合 -->
+            <div class="layer-toggle" role="group" aria-label="底图切换">
+                <button
+                    type="button"
+                    :class="{ active: !isSatellite }"
+                    @click="setSatellite(false)"
+                >
+                    矢量
+                </button>
+                <button
+                    type="button"
+                    :class="{ active: isSatellite }"
+                    @click="setSatellite(true)"
+                >
+                    卫星
+                </button>
+            </div>
+
             <!-- 点击命中多条线路时的候选弹窗 -->
             <CandidatePopup
                 :visible="candidatePopup.visible"
@@ -189,6 +207,9 @@ const RING_LIMIT = 80;
 
 let map: any = null;
 let AMap: any = null;
+let satelliteLayer: any = null;
+let roadNetLayer: any = null;
+const isSatellite = ref(false);
 let lineLayers: Record<string, LineLayer> = {};
 const linesById = new Map<string, BusLine>();
 type IndexedStop = { lng: number; lat: number; stopId: string };
@@ -1045,6 +1066,23 @@ function goUpArea() {
     goToArea(areaTrail.value.length - 2);
 }
 
+function applyBaseLayer() {
+    if (!map || !satelliteLayer || !roadNetLayer) return;
+    if (isSatellite.value) {
+        map.addLayer(satelliteLayer);
+        map.addLayer(roadNetLayer);
+    } else {
+        map.removeLayer(satelliteLayer);
+        map.removeLayer(roadNetLayer);
+    }
+}
+
+function setSatellite(on: boolean) {
+    if (isSatellite.value === on) return;
+    isSatellite.value = on;
+    applyBaseLayer();
+}
+
 // ── 初始化与生命周期清理 ──
 async function initMap() {
     if (!import.meta.client) return;
@@ -1062,9 +1100,17 @@ async function initMap() {
         zoom: 5,
         center: [104.2, 35.8],
         mapStyle: 'amap://styles/light',
+        features: ['bg', 'point', 'road', 'building'],
+        showLabel: true,
+        showBuildingBlock: true,
+        resizeEnable: true,
     });
 
-    map.setFeatures(['bg', 'road']);
+    satelliteLayer = new AMap.TileLayer.Satellite({ zIndex: 10 });
+    roadNetLayer = new AMap.TileLayer.RoadNet({ zIndex: 11 });
+    if (isSatellite.value) applyBaseLayer();
+
+    map.setFeatures(['bg', 'point', 'road', 'building']);
     map.on('click', onMapClick);
     map.on('mouseout', () => {
         if (hoverCode) clearHoverArea(hoverCode);
