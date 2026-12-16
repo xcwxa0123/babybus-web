@@ -1,9 +1,7 @@
-/* ═══════════ 地图组件（components/Map.vue）样式 ═══════════
-   全部挂在 .map-wrapper 命名空间下：.panel / .line-name / .detail-title 等
-   类名与数据页的同名类冲突，不能裸全局化。
+/* ═══════════ 地图组件（components/Map.vue 及 map/* 子组件）样式 ═══════════
+   全部挂在 .map-wrapper 命名空间下，避免与数据页同名类冲突。
    弹窗（.map-dialog）挂在 body，单独声明主题变量。 */
 
-/* Element Plus 主题变量：对齐 index.css 色板 */
 .map-wrapper,
 .map-dialog {
     --map-sage: #55805b;
@@ -42,7 +40,6 @@
     --el-font-family: 'Noto Sans SC', sans-serif;
 }
 
-/* 全量查询确认弹窗 */
 .map-dialog {
     border-radius: 16px;
     box-shadow: var(--shadow-md);
@@ -56,7 +53,6 @@
 
 /* ── 组件骨架 ── */
 .map-wrapper {
-    /* 地图探索工作区：左侧控制面板、右侧地图；详情抽屉覆盖地图底部 */
     display: flex;
     position: relative;
     align-items: stretch;
@@ -66,7 +62,7 @@
     padding-bottom: 0;
 }
 
-/* 左：地图卡片（不透明画布 + 圆角边框，浮在布面上） */
+/* ── 右侧地图主画布 ── */
 .map-main {
     position: relative;
     flex: 1;
@@ -84,9 +80,9 @@
     height: 100%;
 }
 
-/* 左：查询面板卡片（标题 + tab + 内容区，毛玻璃） */
+/* ── 左侧区域导览 & 线路侧栏 ── */
 .map-side {
-    width: 308px;
+    width: 312px;
     flex: none;
     display: flex;
     flex-direction: column;
@@ -102,11 +98,17 @@
 .map-wrapper .side-heading {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 3px;
-    padding: 18px 18px 15px;
+    gap: 4px;
+    padding: 15px 16px 13px;
     border-bottom: 1px solid rgba(180, 160, 120, 0.14);
-    background: linear-gradient(145deg, rgba(243, 237, 226, .72), rgba(255, 254, 249, .2));
+    background: linear-gradient(145deg, rgba(243, 237, 226, 0.78), rgba(255, 254, 249, 0.24));
+}
+
+.map-wrapper .scope-topline {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
 }
 
 .map-wrapper .side-kicker {
@@ -116,19 +118,98 @@
     letter-spacing: 2px;
 }
 
-.map-wrapper .side-heading strong {
+.map-wrapper .scope-back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 140px;
+    padding: 0 0 1px;
+    border: none;
+    border-bottom: 1px dashed rgba(169, 112, 31, 0.35);
+    background: none;
+    color: var(--ink-mid);
+    font-size: 11px;
+    line-height: 1.3;
+    letter-spacing: 0.4px;
+    cursor: pointer;
+    transition: color 0.18s ease, border-color 0.18s ease;
+}
+
+.map-wrapper .scope-back-btn > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.map-wrapper .scope-back-btn .back-arrow {
+    color: var(--map-ochre);
+    font-size: 12px;
+    line-height: 1;
+    transition: transform 0.18s ease, color 0.18s ease;
+}
+
+.map-wrapper .scope-back-btn:hover {
+    color: var(--sky-accent);
+    border-bottom-color: currentColor;
+}
+
+.map-wrapper .scope-back-btn:hover .back-arrow {
+    color: currentColor;
+    transform: translateX(-2px);
+}
+
+.map-wrapper .scope-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     margin-top: 2px;
+}
+
+.map-wrapper .scope-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--ink);
     font-family: 'Noto Serif SC', serif;
     font-size: 17px;
-    letter-spacing: 1.5px;
+    font-weight: 700;
+    letter-spacing: 1px;
 }
 
-.map-wrapper .side-heading > span:last-child {
+.map-wrapper .scope-lv {
+    flex-shrink: 0;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--ink-light);
+    background: var(--cream-dark);
+}
+
+.map-wrapper .scope-lv.lv-province {
+    color: var(--map-ochre);
+    background: color-mix(in srgb, var(--map-ochre) 13%, #fff);
+}
+
+.map-wrapper .scope-lv.lv-city {
+    color: var(--sky-accent);
+    background: color-mix(in srgb, var(--sky-accent) 13%, #fff);
+}
+
+.map-wrapper .scope-lv.lv-district {
+    color: var(--map-sage);
+    background: color-mix(in srgb, var(--map-sage) 13%, #fff);
+}
+
+.map-wrapper .scope-hint {
     color: var(--ink-light);
     font-size: 11px;
+    line-height: 1.45;
 }
 
+/* ── Tabs ── */
 .side-tabs {
     display: flex;
     flex: none;
@@ -137,7 +218,7 @@
 
 .side-tab {
     flex: 1;
-    padding: 13px 0 11px;
+    padding: 11px 0 10px;
     background: none;
     border: none;
     font-size: 13px;
@@ -176,7 +257,7 @@
     overflow: hidden;
 }
 
-/* 站点/周边的留口子占位 */
+/* 站点/周边占位 */
 .side-ph {
     align-items: center;
     justify-content: center;
@@ -204,179 +285,131 @@
 .ph-sub {
     font-size: 12px;
     color: var(--ink-light);
+    text-align: center;
 }
 
-/* ── 浮层通用：与顶栏同一套半透明纸面 ── */
-.map-wrapper .panel,
-.map-wrapper .detail-bar,
-.map-wrapper .candidate-popup,
-.map-wrapper .map-loading-bar {
-    background: rgba(255, 254, 249, 0.92);
-    backdrop-filter: blur(20px) saturate(1.2);
-    border: 1px solid rgba(180, 160, 120, 0.16);
-    box-shadow: var(--shadow-md);
+/* ── 改造后的单按钮区域行动卡（.panel-header） ── */
+.map-wrapper .panel-header {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin: 10px 12px 4px;
+    padding: 11px 12px 12px;
+    border-radius: 12px;
+    background: linear-gradient(160deg, rgba(243, 237, 226, 0.82), rgba(250, 247, 242, 0.92));
+    border: 1px solid rgba(180, 160, 120, 0.22);
+    overflow: hidden;
+    flex-shrink: 0;
 }
 
-/* ── 加载进度条 ── */
-.map-wrapper .map-loading-bar {
-    position: absolute;
-    top: 16px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 300;
-    width: 320px;
-    max-width: calc(100% - 48px);
-    border-radius: 14px;
-    padding: 12px 16px;
-    pointer-events: none;
-}
-
-/* 进度条右上角关闭按钮：关闭进度条并终止轮询 */
-.map-wrapper .loading-close {
-    position: absolute;
-    top: -8px;
-    right: -8px;
-    width: 22px;
-    height: 22px;
-    padding: 0;
+.map-wrapper .scope-card-meta {
     display: flex;
     align-items: center;
-    justify-content: center;
-    border: 1px solid var(--ink-faint);
-    border-radius: 50%;
-    background: var(--paper);
-    color: var(--ink-mid);
-    font-size: 14px;
-    line-height: 1;
-    cursor: pointer;
-    pointer-events: auto; /* 父级 pointer-events: none，需单独开启 */
-    transition: all 0.22s ease;
-}
-
-.map-wrapper .loading-close:hover {
-    background: var(--sky);
-    border-color: var(--sky-mid);
-    color: var(--sky-accent);
-}
-
-.map-wrapper .loading-close:focus-visible {
-    outline: 2px solid var(--sky-accent);
-    outline-offset: 2px;
-}
-
-.map-wrapper .loading-info {
-    display: flex;
     justify-content: space-between;
-    align-items: baseline;
-    margin-bottom: 8px;
-    font-size: 13px;
+    gap: 8px;
+    font-size: 11px;
+}
+
+.map-wrapper .scope-card-label {
+    color: var(--ink-light);
+    letter-spacing: 0.5px;
+}
+
+.map-wrapper .scope-card-stat {
     color: var(--ink-mid);
-}
-
-.map-wrapper .loading-percent {
-    font-family: 'Noto Serif SC', serif;
-    font-size: 16px;
-    font-weight: 700;
-    color: var(--ink);
     font-variant-numeric: tabular-nums;
-}
-
-.map-wrapper .loading-track {
-    height: 4px;
-    background: var(--cream-dark);
-    border-radius: 2px;
+    text-align: right;
     overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-.map-wrapper .loading-fill {
+.map-wrapper .scope-query-btn {
+    width: 100%;
+    height: 36px;
+    padding: 0 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border: 1px solid color-mix(in srgb, var(--sky-accent) 28%, transparent);
+    border-radius: 9px;
+    background: var(--sky-accent);
+    color: #fffef9;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.8px;
+    cursor: pointer;
+    box-shadow: 0 3px 10px color-mix(in srgb, var(--sky-accent) 24%, transparent);
+    transition: background 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+
+.map-wrapper .scope-query-btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--sky-accent) 88%, #000);
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--sky-accent) 32%, transparent);
+}
+
+.map-wrapper .scope-query-btn:active:not(:disabled) {
+    transform: translateY(1px);
+}
+
+.map-wrapper .scope-query-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+/* 已加载态：转成轻量暖纸描边按钮，避免与下方选中态抢视觉重心 */
+.map-wrapper .scope-query-btn.is-ready {
+    background: rgba(255, 254, 249, 0.94);
+    color: var(--sky-accent);
+    border-color: color-mix(in srgb, var(--sky-accent) 36%, transparent);
+    box-shadow: var(--shadow-sm);
+}
+
+.map-wrapper .scope-query-btn.is-ready:hover:not(:disabled) {
+    background: var(--sky);
+    border-color: var(--sky-accent);
+}
+
+/* 加载中：就地变身为可终止按钮 */
+.map-wrapper .scope-query-btn.is-busy {
+    background: color-mix(in srgb, var(--rose-accent) 12%, #fff);
+    color: var(--rose-accent);
+    border-color: color-mix(in srgb, var(--rose-accent) 38%, transparent);
+    box-shadow: none;
+}
+
+.map-wrapper .scope-query-btn.is-busy:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--rose-accent) 18%, #fff);
+}
+
+.map-wrapper .scope-query-btn .btn-icon {
+    font-size: 14px;
+}
+
+/* 卡片底缘内联细进度条（替代原先与面包屑碰撞的地图悬浮条） */
+.map-wrapper .inline-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    background: rgba(180, 160, 120, 0.16);
+}
+
+.map-wrapper .inline-progress-fill {
     height: 100%;
-    background: linear-gradient(90deg, var(--sky-accent), color-mix(in srgb, var(--sky-accent) 50%, #bfe6f5));
-    border-radius: 2px;
+    background: linear-gradient(90deg, var(--sky-accent), color-mix(in srgb, var(--sky-accent) 55%, #bfe6f5));
     transition: width 0.2s ease;
 }
 
-/* ── 左侧面板 ── */
-.map-wrapper .panel {
-    position: absolute;
-    top: 12px;
-    left: 12px;
-    z-index: 100;
-    width: 290px;
-    max-width: calc(100% - 24px);
-    border-radius: 16px;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    max-height: 90%; /* 收起底部详情时占 90% */
-    transition: width 0.2s ease, max-height 0.25s ease;
-}
-
-/* 底部详情弹框展开时，左侧列表压缩到 30% */
-.map-wrapper .panel.detailOpen {
-    max-height: 30%;
-}
-
-/* 左侧折叠为窄条时，恢复自身高度不受联动影响 */
-.map-wrapper .panel.collapsed {
-    width: 44px;
-    max-height: 44px;
-}
-
-.map-wrapper .panel-header {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 10px;
-    border-bottom: 1px solid rgba(180, 160, 120, 0.14);
-    background: rgba(243, 237, 226, 0.6);
-}
-
-.map-wrapper .panel.collapsed .panel-header {
-    padding: 7px;
-    border-bottom: none;
-    background: transparent;
-}
-
-.map-wrapper .panel-header .el-input {
-    flex: 1;
-}
-
-.map-wrapper .panel-header .el-button + .el-button {
-    margin-left: 0;
-}
-
-/* .search-btn 的圆形基础样式来自 index.css，这里只对齐输入框高度 */
-.map-wrapper .panel-header .search-btn {
-    flex-shrink: 0;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    font-size: 13px;
-}
-
-.map-wrapper .collapse-btn {
-    flex-shrink: 0;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: none;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--ink-mid);
-    font-size: 15px;
-    transition: all 0.22s ease;
-}
-
-.map-wrapper .collapse-btn:hover {
-    background: var(--sky);
-    color: var(--sky-accent);
-}
-
+/* ── 线路列表主体 ── */
 .map-wrapper .panel-body {
     flex: 1;
     min-height: 0;
-    overflow: auto;
-    padding: 8px 0;
+    overflow: hidden;
+    padding: 8px 0 6px;
     display: flex;
     flex-direction: column;
 }
@@ -385,14 +418,15 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    scroll-behavior: smooth; /* 配合 scrollToLine 的平滑滚动 */
+    scroll-behavior: smooth;
 }
 
 .map-wrapper .panel-subhead {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 4px 14px 8px;
+    padding: 2px 14px 8px;
+    flex-shrink: 0;
 }
 
 .map-wrapper .subhead-title {
@@ -415,8 +449,8 @@
 .map-wrapper .state-msg {
     padding: 28px 18px;
     text-align: center;
-    font-size: 13px;
-    line-height: 1.7;
+    font-size: 12.5px;
+    line-height: 1.75;
     color: var(--ink-light);
 }
 
@@ -424,19 +458,18 @@
     color: var(--rose-accent);
 }
 
-/* 线路颜色本身是信息：色点 + 选中态左边线都取线路色 */
+/* 线路列表项：主标题 + 双向标记 + 站数 + 起终点副行 */
 .map-wrapper .line-item {
     display: flex;
     align-items: center;
     gap: 10px;
     padding: 8px 14px 8px 11px;
     cursor: pointer;
-    font-size: 13px;
     color: var(--ink);
     border-left: 3px solid transparent;
-    transition: background 0.18s ease;
+    transition: background 0.18s ease, border-color 0.18s ease;
     content-visibility: auto;
-    contain-intrinsic-size: 36px;
+    contain-intrinsic-size: 46px;
 }
 
 .map-wrapper .line-item:hover {
@@ -446,30 +479,98 @@
 .map-wrapper .line-item.active {
     background: var(--sky);
     border-left-color: var(--line-color);
-    font-weight: 500;
+}
+
+.map-wrapper .line-item.active .line-name {
+    font-weight: 600;
 }
 
 .map-wrapper .color-dot {
     flex-shrink: 0;
-    width: 12px;
-    height: 12px;
+    width: 11px;
+    height: 11px;
     border-radius: 50%;
     background: var(--line-gradient, var(--line-color));
-    box-shadow: 0 0 0 1px rgba(255, 254, 249, 0.9), 0 1px 4px color-mix(in srgb, var(--line-color, #999) 45%, transparent);
+    box-shadow:
+        0 0 0 1px rgba(255, 254, 249, 0.92),
+        0 1px 4px color-mix(in srgb, var(--line-color, #999) 45%, transparent);
+}
+
+.map-wrapper .line-meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.map-wrapper .line-row-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
 }
 
 .map-wrapper .line-name {
     flex: 1;
+    min-width: 0;
+    font-size: 13px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
+.map-wrapper .dir-tag {
+    flex-shrink: 0;
+    padding: 0 5px;
+    border-radius: 4px;
+    font-size: 10px;
+    line-height: 1.5;
+    color: var(--map-ochre);
+    background: color-mix(in srgb, var(--map-ochre) 12%, #fff);
+}
+
 .map-wrapper .stop-count {
     flex-shrink: 0;
-    font-size: 12px;
+    font-size: 11.5px;
     color: var(--ink-light);
     font-variant-numeric: tabular-nums;
+}
+
+.map-wrapper .line-route-sub {
+    font-size: 11px;
+    color: var(--ink-light);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ── 地图浮层通用纸面 ── */
+.map-wrapper .detail-bar,
+.map-wrapper .candidate-popup {
+    background: rgba(255, 254, 249, 0.92);
+    backdrop-filter: blur(20px) saturate(1.2);
+    -webkit-backdrop-filter: blur(20px) saturate(1.2);
+    border: 1px solid rgba(180, 160, 120, 0.18);
+    box-shadow: var(--shadow-md);
+}
+
+.map-wrapper .collapse-btn {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--ink-mid);
+    font-size: 15px;
+    transition: all 0.22s ease;
+}
+
+.map-wrapper .collapse-btn:hover {
+    background: var(--sky);
+    color: var(--sky-accent);
 }
 
 /* ── 候选弹窗 ── */
@@ -511,15 +612,15 @@
     white-space: nowrap;
 }
 
-/* ── 底部信息弹框 ── */
+/* ── 底部信息弹框（位于 .map-main 内部，不再硬编码侧栏偏移） ── */
 .map-wrapper .detail-bar {
     position: absolute;
-    left: 322px;
+    left: 12px;
     right: 12px;
     bottom: 12px;
     z-index: 200;
     border-radius: 16px;
-    max-height: 45%;
+    max-height: 48%;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -530,25 +631,23 @@
     justify-content: space-between;
     align-items: center;
     gap: 12px;
-    padding: 10px 14px 10px 18px;
+    padding: 10px 12px 10px 16px;
     border-bottom: 1px solid rgba(180, 160, 120, 0.14);
     background: rgba(243, 237, 226, 0.6);
     transition: padding 0.25s ease;
 }
 
-/* 收起时：只保留 collapse-btn，header 压缩成窄条 */
 .map-wrapper .detail-bar.collapsed .detail-header {
-    padding: 4px 10px;
-    justify-content: flex-end;
+    padding: 6px 10px 6px 14px;
     border-bottom: none;
-    background: transparent;
+    background: rgba(255, 254, 249, 0.88);
 }
 
 .map-wrapper .detail-header-actions {
     display: flex;
     align-items: center;
     flex-shrink: 0;
-    gap: 8px;
+    gap: 6px;
 }
 
 .map-wrapper .detail-header-actions .el-button + .el-button {
@@ -564,6 +663,17 @@
 
 .map-wrapper .detail-title .color-dot {
     align-self: center;
+}
+
+.map-wrapper .detail-title-mini {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-family: 'Noto Serif SC', serif;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
 }
 
 .map-wrapper .detail-name {
@@ -585,21 +695,20 @@
 
 .map-wrapper .detail-body {
     display: grid;
-    grid-template-rows: 1fr; /* 展开态占满 */
+    grid-template-rows: 1fr;
     min-height: 0;
     overflow: auto;
     transition: grid-template-rows 0.25s ease;
 }
 
 .map-wrapper .detail-body.collapsed {
-    grid-template-rows: 0fr; /* 折叠为 0 */
+    grid-template-rows: 0fr;
 }
 
 .map-wrapper .detail-body.collapsed .detail-inner {
     padding: 0;
 }
 
-/* 内容包裹层：控制 overflow，才能让 0fr 真正裁剪 */
 .map-wrapper .detail-inner {
     overflow: hidden;
     min-height: 0;
@@ -656,7 +765,6 @@
     white-space: pre-line;
 }
 
-/* 站点有先后顺序，所以带序号；序号底色取线路色 */
 .map-wrapper .stop-tags {
     display: flex;
     flex-wrap: wrap;
@@ -673,6 +781,14 @@
     border: 1px solid rgba(180, 160, 120, 0.18);
     border-radius: 999px;
     padding: 2px 10px 2px 3px;
+    cursor: pointer;
+    transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
+}
+
+.map-wrapper .stop-tag:hover {
+    background: var(--sky);
+    border-color: var(--sky-mid);
+    color: var(--ink);
 }
 
 .map-wrapper .stop-tag i {
@@ -689,7 +805,62 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* ── 响应式（断点与 index.css 一致） ── */
+/* ── 顶部区域面包屑浮条 ── */
+.map-wrapper .area-bar {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: 76%;
+    padding: 5px 14px;
+    border-radius: 999px;
+    background: rgba(255, 254, 249, 0.94);
+    border: 1px solid rgba(180, 160, 120, 0.28);
+    box-shadow: var(--shadow-sm);
+    font-size: 12px;
+    color: var(--ink);
+    z-index: 20;
+}
+
+.map-wrapper .area-trail {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-width: 0;
+}
+
+.map-wrapper .area-crumb {
+    color: var(--ink-mid);
+    cursor: pointer;
+    border-bottom: 1px dashed transparent;
+}
+
+.map-wrapper .area-crumb:hover {
+    color: var(--sky-accent);
+    border-bottom-color: currentColor;
+}
+
+.map-wrapper .area-crumb.current {
+    color: var(--ink);
+    font-weight: 600;
+    cursor: default;
+    border-bottom-color: transparent;
+}
+
+.map-wrapper .area-sep {
+    color: var(--ink-faint);
+}
+
+.map-wrapper .area-hover {
+    color: var(--map-ochre);
+    white-space: nowrap;
+}
+
+/* ── 响应式 ── */
 @media (max-width: 760px) {
     .map-wrapper {
         flex-direction: column;
@@ -699,9 +870,23 @@
 
     .map-wrapper .map-side {
         width: 100%;
-        height: min(36%, 250px);
+        height: min(42%, 276px);
         min-height: 0;
         flex: 0 0 auto;
+    }
+
+    .map-wrapper .side-heading {
+        padding: 10px 14px 8px;
+    }
+
+    .map-wrapper .scope-hint {
+        display: none;
+    }
+
+    .map-wrapper .panel-header {
+        margin: 8px 10px 2px;
+        padding: 8px 10px 10px;
+        gap: 6px;
     }
 
     .map-wrapper .map-main {
@@ -716,18 +901,10 @@
         max-height: 55%;
     }
 
-    .busmap-page .area-bar {
+    .map-wrapper .area-bar {
         max-width: calc(100% - 24px);
         gap: 6px;
         padding: 5px 10px;
-    }
-
-    .map-wrapper .panel {
-        width: calc(100% - 24px);
-    }
-
-    .map-wrapper .panel.collapsed {
-        width: 44px;
     }
 
     .map-wrapper .detail-route {
@@ -736,67 +913,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .map-wrapper .panel,
     .map-wrapper .detail-header,
     .map-wrapper .detail-body,
-    .map-wrapper .loading-fill {
+    .map-wrapper .inline-progress-fill,
+    .map-wrapper .scope-query-btn {
         transition: none;
     }
-}
-
-/* ── 区域栏：面包屑 + 悬停区域名（区域图层和逻辑都在 Map.vue 里） ──
-   固定在地图上方居中而不是跟随鼠标：跟随会随光标抖动；
-   面包屑是下钻之后回上一级的唯一入口，所以要能点（不加 pointer-events: none） */
-.busmap-page .area-bar {
-    position: absolute;
-    top: 14px;
-    left: 50%;
-    transform: translateX(-50%);
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    max-width: 72%;
-    padding: 5px 14px;
-    border-radius: 999px;
-    background: rgba(255, 254, 249, 0.94);
-    border: 1px solid rgba(180, 160, 120, 0.28);
-    box-shadow: var(--shadow-sm);
-    font-size: 12px;
-    color: var(--ink);
-    z-index: 20;
-}
-
-.busmap-page .area-trail {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 4px;
-    min-width: 0;
-}
-
-.busmap-page .area-crumb {
-    color: var(--ink-mid);
-    cursor: pointer;
-    border-bottom: 1px dashed transparent;
-}
-
-.busmap-page .area-crumb:hover {
-    color: var(--sky-accent);
-    border-bottom-color: currentColor;
-}
-
-.busmap-page .area-crumb.current {
-    color: var(--ink);
-    font-weight: 600;
-    cursor: default;
-    border-bottom-color: transparent;
-}
-
-.busmap-page .area-sep {
-    color: var(--ink-faint);
-}
-
-.busmap-page .area-hover {
-    color: var(--bl-ochre);
-    white-space: nowrap;
 }
