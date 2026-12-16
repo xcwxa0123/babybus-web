@@ -9,35 +9,41 @@
 // 和 /api/buslines/map 那套做法保持一致。
 import { simplifyPolyline } from '../../utils/geoSimplify'
 
-// 递归收集该区域下的所有「区县级」adcode（映射表只落最细一层，省/市要展开）
+// 递归收集选中区域（单个或多个）下的所有「区县级」adcode（映射表只落最细一层，省/市要展开）
 // depth 是兜底：数据里万一出现父子环，不加限制会一直递归下去
-const SUBTREE = `
-  WITH RECURSIVE tree(adcode, level, depth) AS (
-    SELECT adcode, level, 0 FROM city_codes WHERE adcode = ?
-    UNION ALL
-    SELECT c.adcode, c.level, t.depth + 1
-    FROM city_codes c JOIN tree t ON c.parent_adcode = t.adcode
-    WHERE t.depth < 8
-  )
-`
+function buildSubtreeSql(rootCount: number): string {
+  const marks = Array.from({ length: rootCount }, () => '?').join(',')
+  return `
+    WITH RECURSIVE tree(adcode, level, depth) AS (
+      SELECT adcode, level, 0 FROM city_codes WHERE adcode IN (${marks})
+      UNION ALL
+      SELECT c.adcode, c.level, t.depth + 1
+      FROM city_codes c JOIN tree t ON c.parent_adcode = t.adcode
+      WHERE t.depth < 8
+    )
+  `
+}
 
 export default defineEventHandler((event) => {
   try {
     const query = getQuery(event)
-    const adcode = String(query.adcode ?? '').trim()
-    if (!adcode) return { code: 400, msg: 'adcode 不能为空', data: [], total: 0 }
+    const rawAdcodes = String(query.adcodes ?? query.adcode ?? '').trim()
+    const adcodes = Array.from(
+      new Set(rawAdcodes.split(',').map((s) => s.trim()).filter(Boolean))
+    )
+    if (!adcodes.length) return { code: 400, msg: 'adcode 不能为空', data: [], total: 0 }
 
     const offset = Math.max(0, Number(query.offset) || 0)
     const limit = Math.min(300, Math.max(1, Number(query.limit) || 100))
-    // 出图抽稀容差（米）。默认 20m：比列表用的原样粗、比缩略图细，
-    // 前端可以按需要调大（画全省时调大能明显提速）。
+    // 出图抽稀容差（米）。默认 12m：比列表用的原样粗、比缩略图细，
+    // 前端可以按需要调大（画全省或多区域时调大能明显提速）。
     const epsilon = Math.min(300, Math.max(5, Number(query.epsilon) || 12))
 
     const db = getDb()
 
     const subDists = db
-      .prepare(`${SUBTREE} SELECT adcode FROM tree WHERE level = 'district'`)
-      .all(adcode)
+      .prepare(`${buildSubtreeSql(adcodes.length)} SELECT DISTINCT adcode FROM tree WHERE level = 'district'`)
+      .all(...adcodes)
       .map((r: any) => String(r.adcode))
 
     if (!subDists.length) {

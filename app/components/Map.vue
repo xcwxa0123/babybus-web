@@ -1,26 +1,33 @@
 <template>
     <div class="map-wrapper">
-        <!-- 左：区域导览 + 单按钮线路查询侧栏 -->
+        <!-- 左：区域导览 + 单按钮/多选线路查询侧栏 -->
         <MapSidebar
             ref="sidebarRef"
             :area-scope="areaScope"
             :area-trail="areaTrail"
             :area-loading="areaLoading"
+            :area-children-count="areaChildrenCount"
+            :multi-select="multiSelect"
+            :selected-areas="selectedAreas"
             :lines="lines"
             :active-id="activeId"
             :loading="lineLoading"
             :load-error="lineLoadError"
             :progress="lineProgress"
-            :loaded-scope-adcode="loadedScopeAdcode"
+            :loaded-query-key="loadedQueryKey"
+            :current-query-key="currentQueryKey"
             :has-queried-current-scope="hasQueriedCurrentScope"
             @go-up="goUpArea"
+            @update:multi-select="setMultiSelect"
+            @remove-selected-area="removeSelectedArea"
+            @clear-selected-areas="clearSelectedAreas"
             @query-or-stop="handleQueryOrStop"
             @select-line="doSelect"
             @preview-line="previewLine"
             @unpreview-line="unpreviewLine"
         />
 
-        <!-- 右：地图主画布（面包屑 / 候选弹窗 / 底部详情抽屉全部收敛于画布内部） -->
+        <!-- 右：地图主画布 -->
         <div class="map-main">
             <div ref="mapRef" class="map"></div>
 
@@ -94,7 +101,6 @@ interface LineLayer {
     segmentOverlays: any[];
 }
 
-// 兼容父级 busmap.vue 传参（已由区域下钻查询替代关键词搜索）
 defineProps<{
     keyword?: string;
 }>();
@@ -120,7 +126,6 @@ const candidatePopup = ref<{
 }>({ visible: false, x: 0, y: 0, lines: [] });
 
 // ── 线路配色与样式常量 ──
-// 选中时沿线路方向渐变；未选中时使用起点色并保持柔和透明度，在浅色底图上清晰可辨
 const PALETTE: [string, string][] = [
     ['#4a90c4', '#62cfe0'], // 天蓝 → 水色
     ['#e0607e', '#f6a77e'], // 玫瑰 → 蜜桃
@@ -144,15 +149,38 @@ const STYLE = {
 };
 
 const AREA_STYLE = {
-    fillColor: '#aeb9a4', // 鼠尾草灰绿：区域轻铺底，不与线路争色
-    fillOpacity: 0.13,
-    strokeColor: '#9b907d', // 暖石色边界
-    strokeOpacity: 0.72,
-    strokeWeight: 1,
-    hoverFillColor: '#d7bd83', // 淡赭金：悬停范围
-    hoverFillOpacity: 0.28,
-    hoverStrokeColor: '#a87535',
-    hoverStrokeWeight: 2,
+    default: {
+        fillColor: '#aeb9a4', // 鼠尾草灰绿：默认未选中
+        fillOpacity: 0.13,
+        strokeColor: '#9b907d',
+        strokeOpacity: 0.72,
+        strokeWeight: 1,
+        zIndex: 2,
+    },
+    hover: {
+        fillColor: '#d7bd83', // 淡赭金：悬停高亮
+        fillOpacity: 0.28,
+        strokeColor: '#a87535',
+        strokeOpacity: 0.9,
+        strokeWeight: 2,
+        zIndex: 3,
+    },
+    selected: {
+        fillColor: '#4a90c4', // 晴空蓝：多选已选中
+        fillOpacity: 0.24,
+        strokeColor: '#2d6fa3',
+        strokeOpacity: 0.92,
+        strokeWeight: 2,
+        zIndex: 4,
+    },
+    selectedHover: {
+        fillColor: '#4a90c4',
+        fillOpacity: 0.34,
+        strokeColor: '#215985',
+        strokeOpacity: 1,
+        strokeWeight: 2.5,
+        zIndex: 5,
+    },
 };
 
 const GRADIENT_STEPS = 28;
@@ -372,7 +400,6 @@ function doSelect(busId: string) {
 function highlightLine(busId: string) {
     if (activeId.value) removeStations(activeId.value);
 
-    // 若反向线路初始被去重跳过，现场补画
     if (!lineLayers[busId]) {
         const line = linesById.get(busId);
         if (line) renderLine(line, line.color!);
@@ -586,13 +613,81 @@ function appendVisibleLines(target: BusLine[], known: Map<string, BusLine>, batc
     return added;
 }
 
-// ── 统一线路加载管线（按当前下钻层级 adcode 分批拉取） ──
+// ── 多选区域状态 ──
+const multiSelect = ref(false);
+const selectedAreas = ref<AreaScope[]>([]);
+const selectedAdcodeSet = computed(() => new Set(selectedAreas.value.map((a) => a.adcode)));
+
+function syncAreaGroupStyle(adcode: string) {
+    const isSelected = multiSelect.value && selectedAdcodeSet.value.has(adcode);
+    const isHovered = hoverCode === adcode;
+    let style = AREA_STYLE.default;
+    if (isSelected && isHovered) style = AREA_STYLE.selectedHover;
+    else if (isSelected) style = AREA_STYLE.selected;
+    else if (isHovered) style = AREA_STYLE.hover;
+
+    for (const poly of areaGroups[adcode] || []) {
+        poly.setOptions(style);
+    }
+}
+
+function syncAllAreaStyles() {
+    for (const adcode of Object.keys(areaGroups)) {
+        syncAreaGroupStyle(adcode);
+    }
+}
+
+function toggleSelectArea(area: AreaScope) {
+    const idx = selectedAreas.value.findIndex((a) => a.adcode === area.adcode);
+    if (idx >= 0) {
+        selectedAreas.value = selectedAreas.value.filter((a) => a.adcode !== area.adcode);
+    } else {
+        selectedAreas.value = [...selectedAreas.value, area];
+    }
+    syncAreaGroupStyle(area.adcode);
+}
+
+function removeSelectedArea(adcode: string) {
+    if (lineLoading.value) return;
+    selectedAreas.value = selectedAreas.value.filter((a) => a.adcode !== adcode);
+    syncAreaGroupStyle(adcode);
+}
+
+function clearSelectedAreas() {
+    if (lineLoading.value) return;
+    if (!selectedAreas.value.length) return;
+    const prev = selectedAreas.value.map((a) => a.adcode);
+    selectedAreas.value = [];
+    prev.forEach(syncAreaGroupStyle);
+}
+
+function setMultiSelect(enabled: boolean) {
+    if (lineLoading.value) return;
+    multiSelect.value = enabled;
+    hasQueriedCurrentScope.value = false;
+    if (!enabled) {
+        clearSelectedAreas();
+    } else {
+        syncAllAreaStyles();
+    }
+}
+
+// ── 统一线路加载管线（支持单区下钻 & 多区合并查询） ──
 let lineLoadSeq = 0;
 const lineLoading = ref(false);
 const lineLoadError = ref('');
 const lineProgress = ref<LineLoadProgress>({ loaded: 0, total: 0, drawn: 0 });
-const loadedScopeAdcode = ref<string | null>(null);
+const loadedQueryKey = ref<string | null>(null);
 const hasQueriedCurrentScope = ref(false);
+
+const currentQueryKey = computed(() => {
+    if (multiSelect.value) {
+        if (!selectedAreas.value.length) return '';
+        const sorted = selectedAreas.value.map((a) => a.adcode).sort().join(',');
+        return `multi:${sorted}`;
+    }
+    return areaScope.value.adcode ? `single:${areaScope.value.adcode}` : '';
+});
 
 function stopLineLoad() {
     lineLoadSeq++;
@@ -604,7 +699,7 @@ function clearAreaLines() {
     clearMapLayers();
     lineLoadError.value = '';
     lineProgress.value = { loaded: 0, total: 0, drawn: 0 };
-    loadedScopeAdcode.value = null;
+    loadedQueryKey.value = null;
     hasQueriedCurrentScope.value = false;
 }
 
@@ -621,15 +716,22 @@ function epsilonForLevel(level: AreaLevel): number {
     }
 }
 
-async function loadAreaLines(adcode: string, level: AreaLevel = 'district') {
-    if (!adcode || !map) return;
+function coarsestLevel(levels: AreaLevel[]): AreaLevel {
+    if (levels.includes('country')) return 'country';
+    if (levels.includes('province')) return 'province';
+    if (levels.includes('city')) return 'city';
+    return 'district';
+}
+
+async function loadAreaLines(adcodes: string[], level: AreaLevel, queryKey: string) {
+    if (!adcodes.length || !map) return;
 
     clearMapLayers();
     const token = ++lineLoadSeq;
     lineLoading.value = true;
     lineLoadError.value = '';
     hasQueriedCurrentScope.value = true;
-    loadedScopeAdcode.value = null;
+    loadedQueryKey.value = null;
     lineProgress.value = { loaded: 0, total: 0, drawn: 0 };
 
     const visibleLines: BusLine[] = [];
@@ -640,7 +742,7 @@ async function loadAreaLines(adcode: string, level: AreaLevel = 'district') {
     try {
         for (let offset = 0; ; offset += limit) {
             const res = await request('/api/buslines/byAreaAll', {
-                query: { adcode, offset, limit, epsilon },
+                query: { adcodes: adcodes.join(','), offset, limit, epsilon },
             });
             if (token !== lineLoadSeq || !map) return;
             if (res?.code !== 200) {
@@ -663,7 +765,7 @@ async function loadAreaLines(adcode: string, level: AreaLevel = 'district') {
             lineProgress.value.loaded = offset + batch.length;
 
             if (res.done || !batch.length) {
-                loadedScopeAdcode.value = adcode;
+                loadedQueryKey.value = queryKey;
                 break;
             }
         }
@@ -682,6 +784,36 @@ async function handleQueryOrStop() {
         stopLineLoad();
         return;
     }
+
+    if (multiSelect.value) {
+        if (!selectedAreas.value.length) return;
+        const targetAdcodes = selectedAreas.value.map((a) => a.adcode);
+        const level = coarsestLevel(selectedAreas.value.map((a) => a.level));
+        if (level === 'country' || level === 'province') {
+            const previewNames = selectedAreas.value
+                .slice(0, 3)
+                .map((a) => a.name)
+                .join('、');
+            const suffix = selectedAreas.value.length > 3 ? `等 ${selectedAreas.value.length} 个区域` : '';
+            try {
+                await ElMessageBox.confirm(
+                    `将分批加载「${previewNames}」${suffix}的全部入库线路，数据量较大、渲染耗时较长（加载过程中可随时点击按钮停止），确定继续吗？`,
+                    '多区域查询确认',
+                    {
+                        type: 'warning',
+                        confirmButtonText: '开始加载',
+                        cancelButtonText: '取消',
+                        customClass: 'map-dialog',
+                    }
+                );
+            } catch {
+                return;
+            }
+        }
+        await loadAreaLines(targetAdcodes, level, currentQueryKey.value);
+        return;
+    }
+
     const { adcode, name, level } = areaScope.value;
     if (!adcode) return;
 
@@ -703,10 +835,10 @@ async function handleQueryOrStop() {
         }
     }
 
-    await loadAreaLines(String(adcode), level);
+    await loadAreaLines([String(adcode)], level, currentQueryKey.value);
 }
 
-// ── 区域图层：行政区块 + 悬停高亮 + 点击下钻 ──
+// ── 区域图层：行政区块 + 悬停高亮 + 下钻 / 多选 ──
 let areaOverlays: any[] = [];
 const areaGroups: Record<string, any[]> = {};
 let hoverCode = '';
@@ -715,6 +847,7 @@ let areaSeq = 0;
 
 const hoverArea = ref('');
 const areaLoading = ref(false);
+const areaChildrenCount = ref(0);
 const areaScope = ref<AreaScope>({ adcode: '100000', name: '中华人民共和国', level: 'country' });
 const areaTrail = ref<AreaScope[]>([{ adcode: '100000', name: '中华人民共和国', level: 'country' }]);
 
@@ -726,7 +859,17 @@ const areaHint = computed(() => {
             ? `正在加载线路 ${Math.min(100, Math.round((loaded / total) * 100))}%`
             : '正在加载线路…';
     }
-    if (hoverArea.value) return hoverArea.value;
+    if (hoverArea.value) {
+        if (!multiSelect.value) return hoverArea.value;
+        return selectedAdcodeSet.value.has(hoverCode)
+            ? `${hoverArea.value} · 已选中（点击取消）`
+            : `${hoverArea.value} · 点击选中`;
+    }
+    if (multiSelect.value) {
+        return selectedAreas.value.length
+            ? `多选模式 · 已选 ${selectedAreas.value.length} 个区域`
+            : '多选模式 · 点击地图区块进行勾选';
+    }
     if (areaScope.value.level === 'district') {
         const { drawn, total } = lineProgress.value;
         return total ? `已是最后一级 · 共 ${total} 条，渲染 ${drawn} 条` : '已是最后一级';
@@ -749,48 +892,27 @@ function ringArea(ring: number[]): number {
     return Math.abs(sum / 2);
 }
 
-function setAreaHover(poly: any, on: boolean) {
-    poly.setOptions(
-        on
-            ? {
-                  fillColor: AREA_STYLE.hoverFillColor,
-                  fillOpacity: AREA_STYLE.hoverFillOpacity,
-                  strokeColor: AREA_STYLE.hoverStrokeColor,
-                  strokeWeight: AREA_STYLE.hoverStrokeWeight,
-              }
-            : {
-                  fillColor: AREA_STYLE.fillColor,
-                  fillOpacity: AREA_STYLE.fillOpacity,
-                  strokeColor: AREA_STYLE.strokeColor,
-                  strokeOpacity: AREA_STYLE.strokeOpacity,
-                  strokeWeight: AREA_STYLE.strokeWeight,
-              }
-    );
-}
-
-function applyHover(adcode: string, on: boolean) {
-    for (const poly of areaGroups[adcode] || []) setAreaHover(poly, on);
-}
-
 function setHoverArea(adcode: string, name: string) {
     if (hoverCode === adcode) return;
-    if (hoverCode) applyHover(hoverCode, false);
+    const prev = hoverCode;
     hoverCode = adcode;
     hoverArea.value = name;
-    applyHover(adcode, true);
+    if (prev) syncAreaGroupStyle(prev);
+    syncAreaGroupStyle(adcode);
 }
 
 function clearHoverArea(adcode: string) {
     if (hoverCode !== adcode) return;
-    applyHover(adcode, false);
     hoverCode = '';
     hoverArea.value = '';
+    syncAreaGroupStyle(adcode);
 }
 
 function clearAreaLayer() {
     areaOverlays.forEach((o) => map?.remove(o));
     areaOverlays = [];
     Object.keys(areaGroups).forEach((k) => delete areaGroups[k]);
+    areaChildrenCount.value = 0;
     hoverCode = '';
     hoverArea.value = '';
 }
@@ -807,6 +929,7 @@ async function renderArea(adcode: string, precision: 'overview' | 'detail') {
         if (res?.code !== 200) return;
 
         clearAreaLayer();
+        selectedAreas.value = [];
 
         const scope = res.scope || {};
         areaScope.value = {
@@ -818,7 +941,6 @@ async function renderArea(adcode: string, precision: 'overview' | 'detail') {
             areaTrail.value = scope.ancestors;
         }
 
-        // 外框使用 Polyline，避免透明 Polygon 吞掉下级多边形的鼠标事件
         const frameRings: number[][][] = (scope.rings || [])
             .map(flatRingToPath)
             .filter((p: number[][]) => p.length >= 2);
@@ -844,34 +966,39 @@ async function renderArea(adcode: string, precision: 'overview' | 'detail') {
                 .slice(0, RING_LIMIT)
                 .map((entry: any) => entry.ring);
 
+            const code = String(item.adcode);
             const group: any[] = [];
             for (const ring of rings) {
                 const path = flatRingToPath(ring);
                 if (path.length < 3) continue;
                 const poly = new AMap.Polygon({
                     path,
-                    strokeColor: AREA_STYLE.strokeColor,
-                    strokeWeight: AREA_STYLE.strokeWeight,
-                    strokeOpacity: AREA_STYLE.strokeOpacity,
-                    fillColor: AREA_STYLE.fillColor,
-                    fillOpacity: AREA_STYLE.fillOpacity,
+                    ...AREA_STYLE.default,
                     cursor: 'pointer',
-                    zIndex: 2,
                 });
-                poly.on('mouseover', () => setHoverArea(item.adcode, item.name));
-                poly.on('mouseout', () => clearHoverArea(item.adcode));
+                poly.on('mouseover', () => setHoverArea(code, item.name));
+                poly.on('mouseout', () => clearHoverArea(code));
                 poly.on('click', () => {
                     lastAreaClickAt = Date.now();
-                    renderArea(String(item.adcode), 'detail');
+                    if (multiSelect.value) {
+                        toggleSelectArea({
+                            adcode: code,
+                            name: item.name,
+                            level: item.level,
+                        });
+                        return;
+                    }
+                    renderArea(code, 'detail');
                 });
                 map.add(poly);
                 group.push(poly);
             }
             if (group.length) {
-                areaGroups[item.adcode] = group;
+                areaGroups[code] = group;
                 areaOverlays.push(...group);
             }
         }
+        areaChildrenCount.value = Object.keys(areaGroups).length;
 
         if (String(scope.adcode) === '100000') {
             map.setZoomAndCenter(5, [104.2, 35.8]);
@@ -893,9 +1020,8 @@ async function renderArea(adcode: string, precision: 'overview' | 'detail') {
             }
         }
 
-        // 区县末级默认自动加载本区线网；省/市/国家级先清掉旧线，由侧栏单按钮按需触发
         if (String(scope.level) === 'district') {
-            loadAreaLines(String(scope.adcode), 'district');
+            loadAreaLines([String(scope.adcode)], 'district', `single:${scope.adcode}`);
         } else {
             clearAreaLines();
         }

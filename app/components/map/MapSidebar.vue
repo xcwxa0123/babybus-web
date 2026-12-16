@@ -1,6 +1,6 @@
 <template>
     <aside class="map-side">
-        <!-- 顶部区域导览头：直接同步当前地图下钻范围，避免与页面大标题重复 -->
+        <!-- 顶部区域导览头：同步当前地图下钻范围 -->
         <div class="side-heading">
             <div class="scope-topline">
                 <span class="side-kicker">AREA SCOPE</span>
@@ -38,22 +38,69 @@
         </div>
 
         <div v-show="sideTab === 'lines'" class="side-body">
-            <!-- 单按钮区域行动卡：无输入框、无 Search/全 按钮，一键查询当前下钻层级全部线路 -->
-            <div class="panel-header" :class="{ 'is-loading': loading }">
+            <!-- 区域行动卡：支持单区下钻模式 & 多选模式开关 -->
+            <div class="panel-header" :class="{ 'is-loading': loading, 'is-multi': multiSelect }">
                 <div class="scope-card-meta">
-                    <span class="scope-card-label">当前下钻范围</span>
-                    <span class="scope-card-stat">{{ statusBadgeText }}</span>
+                    <label class="multi-toggle" :class="{ disabled: loading }">
+                        <span>多选区域</span>
+                        <el-switch
+                            :model-value="multiSelect"
+                            size="small"
+                            :disabled="loading"
+                            @update:model-value="emit('update:multiSelect', Boolean($event))"
+                        />
+                    </label>
+                    <div class="scope-stat-wrap">
+                        <span class="scope-card-stat">{{ statusBadgeText }}</span>
+                        <button
+                            v-if="multiSelect && selectedAreas.length > 0 && !loading"
+                            type="button"
+                            class="clear-selected-btn"
+                            @click="emit('clear-selected-areas')"
+                        >
+                            清空
+                        </button>
+                    </div>
                 </div>
+
+                <!-- 多选模式下展示已勾选区域标签 -->
+                <div v-if="multiSelect" class="multi-selection-box">
+                    <div v-if="areaChildrenCount === 0" class="multi-empty-hint">
+                        当前已是末级，可先返回上一级后再点选多个区域
+                    </div>
+                    <div v-else-if="selectedAreas.length === 0" class="multi-empty-hint">
+                        点击右侧地图区域勾选（不再下钻）
+                    </div>
+                    <div v-else class="selected-area-chips">
+                        <span
+                            v-for="area in selectedAreas"
+                            :key="area.adcode"
+                            class="selected-chip"
+                        >
+                            <span class="chip-name" :title="area.name">{{ area.name }}</span>
+                            <button
+                                type="button"
+                                class="chip-remove"
+                                :disabled="loading"
+                                :title="`取消选中 ${area.name}`"
+                                @click="emit('remove-selected-area', area.adcode)"
+                            >
+                                ×
+                            </button>
+                        </span>
+                    </div>
+                </div>
+
                 <button
                     type="button"
                     class="scope-query-btn"
-                    :class="{ 'is-busy': loading, 'is-ready': isCurrentScopeLoaded && !loading }"
-                    :disabled="areaLoading"
+                    :class="{ 'is-busy': loading, 'is-ready': isCurrentQueryLoaded && !loading }"
+                    :disabled="isQueryButtonDisabled"
                     @click="emit('query-or-stop')"
                 >
-                    <el-icon class="btn-icon" :class="{ spinning: loading }">
+                    <el-icon class="btn-icon">
                         <Close v-if="loading" />
-                        <Refresh v-else-if="isCurrentScopeLoaded" />
+                        <Refresh v-else-if="isCurrentQueryLoaded" />
                         <Aim v-else />
                     </el-icon>
                     <span>{{ actionButtonText }}</span>
@@ -70,7 +117,7 @@
                 </div>
 
                 <div v-if="loading && lines.length === 0" class="state-msg">
-                    正在加载「{{ areaScope.name }}」线路数据…
+                    正在加载{{ multiSelect ? '所选区域' : `「${areaScope.name}」` }}线路数据…
                 </div>
                 <div v-else-if="loadError" class="state-msg error">{{ loadError }}</div>
                 <div v-else-if="lines.length === 0" class="state-msg">
@@ -143,17 +190,24 @@ const props = defineProps<{
     areaScope: AreaScope;
     areaTrail: AreaScope[];
     areaLoading: boolean;
+    areaChildrenCount: number;
+    multiSelect: boolean;
+    selectedAreas: AreaScope[];
     lines: BusLine[];
     activeId: string | null;
     loading: boolean;
     loadError: string;
     progress: LineLoadProgress;
-    loadedScopeAdcode: string | null;
+    loadedQueryKey: string | null;
+    currentQueryKey: string;
     hasQueriedCurrentScope: boolean;
 }>();
 
 const emit = defineEmits<{
     'go-up': [];
+    'update:multiSelect': [value: boolean];
+    'remove-selected-area': [adcode: string];
+    'clear-selected-areas': [];
     'query-or-stop': [];
     'select-line': [busId: string];
     'preview-line': [busId: string];
@@ -176,15 +230,27 @@ const progressPercent = computed(() => {
     return Math.min(100, Math.round((loaded / total) * 100));
 });
 
-const isCurrentScopeLoaded = computed(
-    () => props.loadedScopeAdcode === props.areaScope.adcode && props.lines.length > 0
+const isCurrentQueryLoaded = computed(
+    () => !!props.currentQueryKey && props.loadedQueryKey === props.currentQueryKey && props.lines.length > 0
 );
+
+const isQueryButtonDisabled = computed(() => {
+    if (props.loading) return false;
+    if (props.areaLoading) return true;
+    if (props.multiSelect && props.selectedAreas.length === 0) return true;
+    return false;
+});
 
 const scopeSubtitle = computed(() => {
     if (props.areaLoading) return '正在加载下级行政区边界…';
+    if (props.multiSelect) {
+        return props.areaChildrenCount > 0
+            ? '多选模式已开启 · 点击地图勾选或取消区域'
+            : '当前无子区域，可返回上级后多选';
+    }
     if (props.areaScope.level === 'district') return '已至区县末级，自动/一键查看本区线网';
-    if (props.areaScope.level === 'country') return '点击地图省份下钻，或点击下方查询全国线路';
-    return '点击右侧地图区域继续下钻，或直接查询本级';
+    if (props.areaScope.level === 'country') return '点击地图省份下钻，或开启多选/直接查询';
+    return '点击地图区域继续下钻，或开启多选';
 });
 
 const statusBadgeText = computed(() => {
@@ -192,23 +258,33 @@ const statusBadgeText = computed(() => {
         const { drawn, total } = props.progress;
         return total ? `已绘 ${drawn} / 共 ${total} 条` : '正在请求数据…';
     }
-    if (isCurrentScopeLoaded.value) {
-        return `已加载 ${props.lines.length} 条（正向去重）`;
+    if (props.multiSelect) {
+        return props.selectedAreas.length
+            ? `已选 ${props.selectedAreas.length} 个`
+            : '未选区域';
+    }
+    if (isCurrentQueryLoaded.value) {
+        return `已加载 ${props.lines.length} 条`;
     }
     if (props.hasQueriedCurrentScope && props.lines.length === 0) {
-        return '该范围暂无入库线路';
+        return '暂无入库线路';
     }
     if (props.areaScope.level === 'country' || props.areaScope.level === 'province') {
-        return '数据量较大 · 按需分批绘制';
+        return '数据量较大 · 分批绘制';
     }
-    return '待加载当前区域线路';
+    return '待加载当前区域';
 });
 
 const actionButtonText = computed(() => {
     if (props.loading) {
         return props.progress.total ? `停止加载 (${progressPercent.value}%)` : '停止加载';
     }
-    if (isCurrentScopeLoaded.value) {
+    if (props.multiSelect) {
+        const n = props.selectedAreas.length;
+        if (n === 0) return '请先点选地图区域';
+        return isCurrentQueryLoaded.value ? `重新查询已选 (${n})` : `查询已选 ${n} 个区域线路`;
+    }
+    if (isCurrentQueryLoaded.value) {
         return '重新查询当前区域';
     }
     const levelLabelMap: Record<string, string> = {
@@ -223,12 +299,17 @@ const actionButtonText = computed(() => {
 
 const emptyStateText = computed(() => {
     if (props.hasQueriedCurrentScope) {
-        return `「${props.areaScope.name}」暂未查到公交线路，可点击地图切换其它区域。`;
+        return props.multiSelect
+            ? '所选区域暂未查到公交线路，可调整选中范围后再试。'
+            : `「${props.areaScope.name}」暂未查到公交线路，可点击地图切换其它区域。`;
+    }
+    if (props.multiSelect) {
+        return '在右侧地图点击选择一个或多个区域，然后点击上方按钮查询全部线路。';
     }
     if (props.areaScope.level === 'district') {
         return '点击上方按钮加载本区线路，或在地图中选择其它区县。';
     }
-    return '点击右侧地图区域逐级下钻，或直接点击上方按钮加载当前层级的所有线路。';
+    return '点击右侧地图区域逐级下钻，或开启「多选区域」勾选多个板块一起查询。';
 });
 
 function scrollToLine(busId: string) {
