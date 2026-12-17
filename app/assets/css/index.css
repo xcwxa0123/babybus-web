@@ -31,69 +31,33 @@
     margin: 0;
     padding: 0;
     box-sizing: border-box;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(169, 112, 31, .56) transparent;
 }
 
-*::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-}
+/* ═══════════ 滚动条：全站唯一的一套样式 ═══════════
+   两套载体共用同一组颜色和端点渐隐变量（--scroll-*-alpha 由 plugins/scrollbars.client.ts 写入）：
+   · 原生滚动容器（MapSidebar、html/body 窗口滚动条等）→ ::-webkit-scrollbar
+   · Element Plus 自绘滚动条（el-table / el-scrollbar）→ .el-scrollbar__bar
+   竖向、横向各一条；组件里不要再单独写滚动条样式。
+   坑：Chromium 只要设置了 scrollbar-width / scrollbar-color 就会忽略 ::-webkit-scrollbar，
+   所以标准属性只放在 @supports not selector(::-webkit-scrollbar) 里给 Firefox 降级。 */
 
-*::-webkit-scrollbar-track {
-    background: transparent;
-}
-
-*::-webkit-scrollbar-thumb {
-    min-height: 28px;
-    border: 2px solid transparent;
-    border-radius: 999px;
-    background-image: linear-gradient(
-        to bottom,
-        rgba(169, 112, 31, var(--scroll-top-alpha, 1)) 0%,
-        rgba(169, 112, 31, .58) 30%,
-        rgba(169, 112, 31, .58) 70%,
-        rgba(169, 112, 31, var(--scroll-bottom-alpha, 1)) 100%
-    );
-    background-clip: padding-box;
-}
-
-*::-webkit-scrollbar-thumb:horizontal {
-    background-image: linear-gradient(
-        to right,
-        rgba(169, 112, 31, var(--scroll-left-alpha, 1)) 0%,
-        rgba(169, 112, 31, .58) 30%,
-        rgba(169, 112, 31, .58) 70%,
-        rgba(169, 112, 31, var(--scroll-right-alpha, 1)) 100%
-    );
-}
-
-*::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(169, 112, 31, .78);
-}
-
-/* The viewport scrollbar is painted from the root element in Chromium; style it explicitly. */
-html,
-body {
-    scrollbar-width: thin;
-    scrollbar-color: rgba(169, 112, 31, .56) transparent;
-}
-
+*::-webkit-scrollbar,
 html::-webkit-scrollbar,
 body::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 6px;
+    height: 6px;
 }
 
+*::-webkit-scrollbar-track,
 html::-webkit-scrollbar-track,
 body::-webkit-scrollbar-track {
     background: transparent;
 }
 
+*::-webkit-scrollbar-thumb,
 html::-webkit-scrollbar-thumb,
 body::-webkit-scrollbar-thumb {
-    border: 2px solid transparent;
-    border-radius: 999px;
+    border-radius: 4px;
     background-image: linear-gradient(
         to bottom,
         rgba(169, 112, 31, var(--scroll-top-alpha, 1)) 0%,
@@ -101,9 +65,9 @@ body::-webkit-scrollbar-thumb {
         rgba(169, 112, 31, .58) 70%,
         rgba(169, 112, 31, var(--scroll-bottom-alpha, 1)) 100%
     );
-    background-clip: padding-box;
 }
 
+*::-webkit-scrollbar-thumb:horizontal,
 html::-webkit-scrollbar-thumb:horizontal,
 body::-webkit-scrollbar-thumb:horizontal {
     background-image: linear-gradient(
@@ -115,7 +79,14 @@ body::-webkit-scrollbar-thumb:horizontal {
     );
 }
 
-/* Element Plus 使用自绘滚动条，复用相同的端点渐隐变量。 */
+@supports not selector(::-webkit-scrollbar) {
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(169, 112, 31, .58) transparent;
+    }
+}
+
+/* Element Plus 自绘滚动条：竖向 / 横向 */
 .el-scrollbar__bar.is-vertical .el-scrollbar__thumb {
     background-color: transparent;
     background-image: linear-gradient(

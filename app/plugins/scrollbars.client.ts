@@ -107,7 +107,10 @@ export default defineNuxtPlugin((nuxtApp) => {
             record.addedNodes.forEach((node) => scan(node));
             if (record.type === 'attributes' && record.target instanceof HTMLElement) {
                 reconcile(record.target);
-                updateThumbFade(record.target);
+                // 只有真正登记过的滚动容器才写渐隐变量。
+                // Element Plus 滚动条显隐时会切换 class（过渡动画），若对任意 class 变更都写变量，
+                // 会把 1/1 写到 .el-scrollbar__bar 上，覆盖外层容器算好的正确端点渐隐。
+                if (scrollables.has(record.target)) updateThumbFade(record.target);
             }
             updateScrollAncestors(record.target);
         }
