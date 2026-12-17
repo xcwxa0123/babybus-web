@@ -17,7 +17,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     });
 
     function isScrollable(element: HTMLElement) {
-        if (element === document.documentElement || element === document.body) return true;
+        if (element === document.documentElement) return true;
         const style = getComputedStyle(element);
         const permitsScroll = (value: string) => value === 'auto' || value === 'scroll' || value === 'overlay';
         return permitsScroll(style.overflowX) || permitsScroll(style.overflowY);

@@ -170,6 +170,13 @@
     margin-top: 0;
 }
 
+/* The central route table follows its rows and pagination; keep it out of the
+   viewport-capped area-tree scroll behavior. Long pages scroll with the document. */
+.buslines .table-panel .el-table {
+    height: auto;
+    max-height: none;
+}
+
 /* ── 表格对齐：默认文本左对齐（覆盖 index.css 的全局居中）；
       数字列右对齐、状态/操作等居中——列上通过 class-name 挂 col-num / col-center ── */
 .buslines .table-panel .el-table th.el-table__cell,
