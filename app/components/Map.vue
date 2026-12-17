@@ -6,10 +6,13 @@
             :area-scope="areaScope"
             :area-trail="areaTrail"
             :area-loading="areaLoading"
+            :area-locked="lineDisplayActive"
             :area-children-count="areaChildrenCount"
             :multi-select="multiSelect"
             :selected-areas="selectedAreas"
             :lines="lines"
+            :display-lines="sidebarLines"
+            :nearby-filter-active="nearbyFilterEnabled"
             :active-id="activeId"
             :loading="lineLoading"
             :load-error="lineLoadError"
@@ -30,6 +33,77 @@
         <!-- 右：地图主画布 -->
         <div class="map-main" :class="{ 'is-satellite': isSatellite }">
             <div ref="mapRef" class="map"></div>
+
+            <section class="nearby-panel" @pointerdown.stop @click.stop @wheel.stop>
+                <div class="nearby-panel-heading">
+                    <span class="nearby-kicker">NEARBY TRANSIT</span>
+                    <button
+                        type="button"
+                        class="nearby-switch"
+                        :class="{ 'is-on': nearbyFilterEnabled }"
+                        :disabled="!nearbyCenter || !hasNearbySource || lineLoading"
+                        :aria-pressed="nearbyFilterEnabled"
+                        @click="toggleNearbyFilter"
+                    >
+                        <span class="nearby-switch-track"><i></i></span>
+                        <span>{{ nearbyFilterEnabled ? '筛选中' : '范围筛选' }}</span>
+                    </button>
+                </div>
+                <label class="nearby-slider-label" for="nearby-radius">
+                    <span>搜索半径</span>
+                    <span>{{ nearbyRadius }} 公里</span>
+                </label>
+                <input
+                    id="nearby-radius"
+                    class="nearby-slider"
+                    type="range"
+                    min="1"
+                    max="5"
+                    step="1"
+                    :value="nearbyRadius"
+                    :disabled="!nearbyCenter"
+                    :style="{ '--range-progress': `${((nearbyRadius - 1) / 4) * 100}%` }"
+                    aria-label="附近公交搜索半径，1 到 5 公里"
+                    @input="changeNearbyRadius"
+                />
+                <div class="nearby-range-ends"><span>1 km</span><span>5 km</span></div>
+
+                <div class="nearby-results-head">
+                    <span>{{ nearbyCenter ? (hasNearbySource ? (nearbyFilterEnabled ? '范围内公交' : '已选中心点') : '先查询线路数据') : '点击地图选择中心点' }}</span>
+                    <span v-if="nearbyCenter && hasNearbySource && nearbyFilterEnabled" class="nearby-result-count">
+                        {{ nearbyResults.stopCount }} 站 · {{ nearbyResults.lineCount }} 线
+                    </span>
+                </div>
+                <div v-if="nearbyCenter && hasNearbySource && nearbyFilterEnabled" class="nearby-results-scroll">
+                    <div v-if="nearbyResults.lines.length" class="nearby-line-list">
+                        <button
+                            v-for="line in nearbyResults.lines.slice(0, 8)"
+                            :key="line.id"
+                            type="button"
+                            class="nearby-line-row"
+                            @click="doSelect(line.id)"
+                        >
+                            <span class="nearby-line-name" :title="line.name">{{ line.name }}</span>
+                            <span class="nearby-line-stops">{{ line.nearbyStopCount }} 站</span>
+                        </button>
+                        <div v-if="nearbyResults.lineCount > 8" class="nearby-more">
+                            另有 {{ nearbyResults.lineCount - 8 }} 条线路
+                        </div>
+                    </div>
+                    <div v-else class="nearby-empty">这个范围内暂时没有收录公交线路</div>
+
+                    <div v-if="nearbyResults.stations.length" class="nearby-station-list">
+                        <div class="nearby-subhead">最近站点</div>
+                        <div v-for="station in nearbyResults.stations.slice(0, 4)" :key="station.id" class="nearby-station-row">
+                            <span>{{ station.name }}</span>
+                            <span>{{ station.distanceKm.toFixed(2) }} km</span>
+                        </div>
+                    </div>
+                </div>
+                <div v-else-if="nearbyCenter" class="nearby-no-source">
+                    {{ hasNearbySource ? '开启范围筛选后，仅显示圆内站点及经过线路。' : '附近筛选使用当前已加载线路的站点。请先在左侧加载线路，再选择地图位置。' }}
+                </div>
+            </section>
 
             <!-- 顶部浮层栏：居中区域面包屑 + 右上角底图切换（网格自适应，避免窄屏碰撞） -->
             <div class="map-top-hud">
@@ -155,6 +229,15 @@ interface LineLayer {
     segmentOverlays: any[];
 }
 
+interface NearbyUiSnapshot {
+    activeId: string | null;
+    detailLine: BusLine | null;
+    detailOpposite: BusLine | null;
+    isReverse: boolean;
+    currentDisplay: BusLine | null;
+    bottombarCollapsed: boolean;
+}
+
 defineProps<{
     keyword?: string;
 }>();
@@ -162,9 +245,58 @@ defineProps<{
 const mapRef = ref<HTMLDivElement | null>(null);
 const sidebarRef = ref<InstanceType<typeof MapSidebar> | null>(null);
 const config = useRuntimeConfig();
+let pickedPlaceMarker: any = null;
+let pickedPlaceCircle: any = null;
+const nearbyFilterEnabled = ref(false);
+let lastHotspotAt = 0;
 
 // ── 线路数据与选中状态 ──
 const lines = shallowRef<BusLine[]>([]);
+const nearbyRadius = ref(3);
+const nearbyCenter = ref<{ lng: number; lat: number } | null>(null);
+const hasNearbySource = computed(() => lines.value.some((line) => (line.busstops?.length ?? 0) > 0));
+const nearbyResults = computed(() => {
+    const center = nearbyCenter.value;
+    if (!center) return { stopCount: 0, lineCount: 0, stations: [], lines: [] };
+
+    const stationDistances = new Map<string, { id: string; name: string; distanceKm: number; lng: number; lat: number }>();
+    for (const line of lines.value) {
+        for (const stop of line.busstops || []) {
+            const id = String(stop.id ?? '');
+            if (!id || stationDistances.has(id)) continue;
+            const position = parseLocation(stop.location);
+            if (!position) continue;
+            const distanceKm = haversineMeters(center.lng, center.lat, position[0], position[1]) / 1000;
+            if (distanceKm <= nearbyRadius.value) {
+                stationDistances.set(id, { id, name: stop.name, distanceKm, lng: position[0], lat: position[1] });
+            }
+        }
+    }
+
+    const nearbyIds = new Set(stationDistances.keys());
+    const matchedLines = lines.value
+        .map((line) => ({
+            id: line.id,
+            name: line.name,
+            nearbyStopCount: new Set((line.busstops || [])
+                .map((stop) => String(stop.id ?? ''))
+                .filter((id) => nearbyIds.has(id))).size,
+        }))
+        .filter((line) => line.nearbyStopCount > 0)
+        .sort((a, b) => b.nearbyStopCount - a.nearbyStopCount || a.name.localeCompare(b.name, 'zh-CN'));
+
+    return {
+        stopCount: stationDistances.size,
+        lineCount: matchedLines.length,
+        stations: [...stationDistances.values()].sort((a, b) => a.distanceKm - b.distanceKm),
+        lines: matchedLines,
+    };
+});
+const sidebarLines = computed(() => {
+    if (!nearbyFilterEnabled.value) return lines.value;
+    const ids = new Set(nearbyResults.value.lines.map((line) => line.id));
+    return lines.value.filter((line) => ids.has(line.id));
+});
 const activeId = ref<string | null>(null);
 const bottombarCollapsed = ref(true);
 const detailLine = ref<BusLine | null>(null);
@@ -251,6 +383,9 @@ const linesById = new Map<string, BusLine>();
 type IndexedStop = { lng: number; lat: number; stopId: string };
 const stopGrid = new Map<string, Map<string, IndexedStop>>();
 const stopLinesById = new Map<string, Map<string, LineCandidate>>();
+let unfilteredLineLayers: Record<string, LineLayer> | null = null;
+let nearbyUiSnapshot: NearbyUiSnapshot | null = null;
+let nearbyStopOverlays: any[] = [];
 
 // ── 几何与颜色工具 ──
 function lerpHex(a: string, b: string, t: number): string {
@@ -293,6 +428,15 @@ function geoDistance(lng1: number, lat1: number, lng2: number, lat2: number): nu
     return Math.sqrt(dLng * dLng + dLat * dLat);
 }
 
+function haversineMeters(lng1: number, lat1: number, lng2: number, lat2: number): number {
+    const radians = (degrees: number) => (degrees * Math.PI) / 180;
+    const dLat = radians(lat2 - lat1);
+    const dLng = radians(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2
+        + Math.cos(radians(lat1)) * Math.cos(radians(lat2)) * Math.sin(dLng / 2) ** 2;
+    return 6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 // ── 线路 / 站点覆盖物管理 ──
 function removeGradient(busId: string) {
     const layer = lineLayers[busId];
@@ -324,29 +468,15 @@ function addStations(busId: string, color: string) {
 
         const circle = new AMap.CircleMarker({
             center: pos,
-            radius: 5,
+            radius: 4,
             strokeColor: color,
-            strokeWeight: 2,
+            strokeWeight: 1.5,
             strokeOpacity: 1,
             fillColor: '#fffef9',
-            fillOpacity: 0.9,
+            fillOpacity: 0.96,
             zIndex: 200,
         });
-        const text = new AMap.Text({
-            position: pos,
-            text: stop.name,
-            offset: new AMap.Pixel(8, 8),
-            style: {
-                fontSize: '11px',
-                color: '#2c2416',
-                background: 'rgba(255,254,249,.92)',
-                border: 'none',
-                borderRadius: '4px',
-                padding: '1px 5px',
-            },
-            zIndex: 200,
-        });
-        overlays.push(circle, text);
+        overlays.push(circle);
     });
 
     layer.stationOverlays = overlays;
@@ -468,11 +598,11 @@ function highlightLine(busId: string) {
     dimOthers(busId);
 
     const line = linesById.get(busId);
-    if (line?.color) addStations(busId, line.color);
+    if (line?.color && !nearbyFilterEnabled.value) addStations(busId, line.color);
     addGradient(busId);
 
     const layer = lineLayers[busId];
-    if (layer?.polyline && map) {
+    if (layer?.polyline && map && !nearbyFilterEnabled.value) {
         map.setFitView(layer.polyline, false, [60, 60, 220, 60]);
     }
 }
@@ -485,7 +615,7 @@ function selectById(busId: string) {
     detailOpposite.value = line?.direc && line.direc !== line.id ? linesById.get(line.direc) ?? null : null;
     isReverse.value = false;
     currentDisplay.value = line ?? null;
-    bottombarCollapsed.value = false;
+    bottombarCollapsed.value = true;
 
     setTimeout(() => sidebarRef.value?.scrollToLine(busId), 260);
 }
@@ -547,6 +677,9 @@ function findLinesNearBy(lnglat: any): LineCandidate[] {
     const cellY = Math.floor((clat * 111000) / STOP_NEAR_DISTANCE);
     const lineMap = new Map<string, LineCandidate>();
     const nearStopIds = new Set<string>();
+    const allowedLineIds = nearbyFilterEnabled.value
+        ? new Set(nearbyResults.value.lines.map((line) => line.id))
+        : null;
 
     for (let dx = -1; dx <= 1; dx++) {
         for (let dy = -1; dy <= 1; dy++) {
@@ -560,7 +693,9 @@ function findLinesNearBy(lnglat: any): LineCandidate[] {
         }
     }
     for (const stopId of nearStopIds) {
-        stopLinesById.get(stopId)?.forEach((line, id) => lineMap.set(id, line));
+        stopLinesById.get(stopId)?.forEach((line, id) => {
+            if (!allowedLineIds || allowedLineIds.has(id)) lineMap.set(id, line);
+        });
     }
     return Array.from(lineMap.values());
 }
@@ -587,10 +722,74 @@ function handleLineClick(busId: string, lnglat: any, e: any) {
     };
 }
 
-function onMapClick() {
-    if (Date.now() - lastLineClickAt < 200) return;
+function onMapClick(event: any) {
+    if (Date.now() - lastLineClickAt < 200 || Date.now() - lastHotspotAt < 80) return;
     if (Date.now() - lastAreaClickAt < 200) return;
+    const lng = Number(event?.lnglat?.getLng?.() ?? event?.lnglat?.lng);
+    const lat = Number(event?.lnglat?.getLat?.() ?? event?.lnglat?.lat);
+    if (Number.isFinite(lng) && Number.isFinite(lat)) {
+        showPickedPlace(lng, lat);
+        console.info('[地图选点] 坐标（经度, 纬度）:', [lng, lat]);
+    }
     clearSelection();
+}
+
+function onHotspotClick(event: any) {
+    lastHotspotAt = Date.now();
+    if (Date.now() - lastLineClickAt < 200 || Date.now() - lastAreaClickAt < 200) return;
+    const lng = Number(event?.lnglat?.getLng?.() ?? event?.lnglat?.lng);
+    const lat = Number(event?.lnglat?.getLat?.() ?? event?.lnglat?.lat);
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+    showPickedPlace(lng, lat);
+    console.info('[地图地点热点]', {
+        name: event?.name,
+        id: event?.id,
+        type: event?.type,
+        coordinate: [lng, lat],
+    });
+    clearSelection();
+}
+
+function showPickedPlace(lng: number, lat: number) {
+    if (!map || !AMap) return;
+    nearbyCenter.value = { lng, lat };
+    if (!pickedPlaceMarker) {
+        pickedPlaceMarker = new AMap.Marker({
+            position: [lng, lat],
+            content: '<div class="picked-place-anchor" aria-hidden="true"><span class="anchor-ring"></span><span class="anchor-core"></span></div>',
+            offset: new AMap.Pixel(-15, -15),
+            zIndex: 200,
+            clickable: false,
+        });
+        map.add(pickedPlaceMarker);
+    } else {
+        pickedPlaceMarker.setPosition([lng, lat]);
+    }
+
+    if (!pickedPlaceCircle) {
+        pickedPlaceCircle = new AMap.Circle({
+            center: [lng, lat],
+            radius: nearbyRadius.value * 1000,
+            strokeColor: '#a9701f',
+            strokeOpacity: 0.82,
+            strokeWeight: 1.5,
+            strokeStyle: 'dashed',
+            fillColor: '#d7b77e',
+            fillOpacity: 0.13,
+            zIndex: 60,
+            clickable: false,
+        });
+    } else {
+        pickedPlaceCircle.setCenter([lng, lat]);
+        pickedPlaceCircle.setRadius(nearbyRadius.value * 1000);
+    }
+    if (nearbyFilterEnabled.value) refreshNearbyViewLayers();
+}
+
+function changeNearbyRadius(event: Event) {
+    nearbyRadius.value = Number((event.target as HTMLInputElement).value);
+    pickedPlaceCircle?.setRadius(nearbyRadius.value * 1000);
+    if (nearbyFilterEnabled.value) refreshNearbyViewLayers();
 }
 
 function hoverCandidate(busId: string) {
@@ -644,7 +843,104 @@ function renderLineBatch(batch: BusLine[]) {
     if (overlays.length) map.add(overlays);
 }
 
+function layerOverlays(layers: Record<string, LineLayer>): any[] {
+    return Object.values(layers).flatMap((layer) => [
+        ...(layer.polyline ? [layer.polyline] : []),
+        ...layer.stationOverlays,
+        ...layer.segmentOverlays,
+    ]);
+}
+
+function removeNearbyViewLayers() {
+    const overlays = layerOverlays(lineLayers);
+    if (overlays.length) map?.remove(overlays);
+    lineLayers = {};
+    if (nearbyStopOverlays.length) map?.remove(nearbyStopOverlays);
+    nearbyStopOverlays = [];
+}
+
+function refreshNearbyViewLayers() {
+    if (!map || !nearbyFilterEnabled.value) return;
+    removeNearbyViewLayers();
+
+    const nearbyLineIds = new Set(nearbyResults.value.lines.map((line) => line.id));
+    const filteredLines = lines.value.filter((line) => nearbyLineIds.has(line.id));
+    renderLineBatch(filteredLines);
+
+    nearbyStopOverlays = nearbyResults.value.stations.map((stop) => new AMap.CircleMarker({
+        center: [stop.lng, stop.lat],
+        radius: 4,
+        strokeColor: '#fffaf0',
+        strokeWeight: 1.5,
+        strokeOpacity: 1,
+        fillColor: '#3e8178',
+        fillOpacity: 0.94,
+        zIndex: 150,
+        clickable: false,
+    }));
+    if (nearbyStopOverlays.length) map.add(nearbyStopOverlays);
+
+    if (activeId.value && !nearbyLineIds.has(activeId.value)) {
+        activeId.value = null;
+        detailLine.value = null;
+        detailOpposite.value = null;
+        currentDisplay.value = null;
+        isReverse.value = false;
+        bottombarCollapsed.value = true;
+    } else if (activeId.value) {
+        applyStyle(activeId.value, STYLE.active);
+        dimOthers(activeId.value);
+        addGradient(activeId.value);
+    }
+}
+
+function toggleNearbyFilter() {
+    if (!nearbyFilterEnabled.value) {
+        if (!map || !nearbyCenter.value || !hasNearbySource.value) return;
+        nearbyUiSnapshot = {
+            activeId: activeId.value,
+            detailLine: detailLine.value,
+            detailOpposite: detailOpposite.value,
+            isReverse: isReverse.value,
+            currentDisplay: currentDisplay.value,
+            bottombarCollapsed: bottombarCollapsed.value,
+        };
+        unfilteredLineLayers = lineLayers;
+        const originalOverlays = layerOverlays(unfilteredLineLayers);
+        if (originalOverlays.length) map.remove(originalOverlays);
+        lineLayers = {};
+        nearbyFilterEnabled.value = true;
+        if (pickedPlaceCircle) map.add(pickedPlaceCircle);
+        activeId.value = null;
+        detailLine.value = null;
+        detailOpposite.value = null;
+        currentDisplay.value = null;
+        isReverse.value = false;
+        bottombarCollapsed.value = true;
+        refreshNearbyViewLayers();
+        return;
+    }
+
+    removeNearbyViewLayers();
+    nearbyFilterEnabled.value = false;
+    if (pickedPlaceCircle) map?.remove(pickedPlaceCircle);
+    lineLayers = unfilteredLineLayers || {};
+    const originalOverlays = layerOverlays(lineLayers);
+    if (originalOverlays.length) map?.add(originalOverlays);
+    if (nearbyUiSnapshot) {
+        activeId.value = nearbyUiSnapshot.activeId;
+        detailLine.value = nearbyUiSnapshot.detailLine;
+        detailOpposite.value = nearbyUiSnapshot.detailOpposite;
+        isReverse.value = nearbyUiSnapshot.isReverse;
+        currentDisplay.value = nearbyUiSnapshot.currentDisplay;
+        bottombarCollapsed.value = nearbyUiSnapshot.bottombarCollapsed;
+    }
+    unfilteredLineLayers = null;
+    nearbyUiSnapshot = null;
+}
+
 function clearMapLayers() {
+    if (nearbyFilterEnabled.value) toggleNearbyFilter();
     const overlays: any[] = [];
     Object.values(lineLayers).forEach((layer) => {
         if (layer.polyline) overlays.push(layer.polyline);
@@ -684,7 +980,7 @@ function syncAreaGroupStyle(adcode: string) {
     else if (isHovered) style = AREA_STYLE.hover;
 
     for (const poly of areaGroups[adcode] || []) {
-        poly.setOptions(style);
+        poly.setOptions({ ...style, cursor: lineDisplayActive.value ? 'default' : 'pointer' });
     }
 }
 
@@ -692,6 +988,16 @@ function syncAllAreaStyles() {
     for (const adcode of Object.keys(areaGroups)) {
         syncAreaGroupStyle(adcode);
     }
+}
+
+function setAreaDrillLocked(locked: boolean) {
+    if (lineDisplayActive.value === locked) return;
+    lineDisplayActive.value = locked;
+    if (locked) {
+        hoverCode = '';
+        hoverArea.value = '';
+    }
+    syncAllAreaStyles();
 }
 
 function toggleSelectArea(area: AreaScope) {
@@ -705,13 +1011,13 @@ function toggleSelectArea(area: AreaScope) {
 }
 
 function removeSelectedArea(adcode: string) {
-    if (lineLoading.value) return;
+    if (lineLoading.value || lineDisplayActive.value) return;
     selectedAreas.value = selectedAreas.value.filter((a) => a.adcode !== adcode);
     syncAreaGroupStyle(adcode);
 }
 
 function clearSelectedAreas() {
-    if (lineLoading.value) return;
+    if (lineLoading.value || lineDisplayActive.value) return;
     if (!selectedAreas.value.length) return;
     const prev = selectedAreas.value.map((a) => a.adcode);
     selectedAreas.value = [];
@@ -719,7 +1025,7 @@ function clearSelectedAreas() {
 }
 
 function setMultiSelect(enabled: boolean) {
-    if (lineLoading.value) return;
+    if (lineLoading.value || lineDisplayActive.value) return;
     multiSelect.value = enabled;
     hasQueriedCurrentScope.value = false;
     if (!enabled) {
@@ -749,6 +1055,7 @@ const currentQueryKey = computed(() => {
 function stopLineLoad() {
     lineLoadSeq++;
     lineLoading.value = false;
+    setAreaDrillLocked(false);
 }
 
 function clearAreaLines() {
@@ -758,6 +1065,7 @@ function clearAreaLines() {
     lineProgress.value = { loaded: 0, total: 0, drawn: 0 };
     loadedQueryKey.value = null;
     hasQueriedCurrentScope.value = false;
+    setAreaDrillLocked(false);
 }
 
 function epsilonForLevel(level: AreaLevel): number {
@@ -784,6 +1092,7 @@ async function loadAreaLines(adcodes: string[], level: AreaLevel, queryKey: stri
     if (!adcodes.length || !map) return;
 
     clearMapLayers();
+    setAreaDrillLocked(true);
     const token = ++lineLoadSeq;
     lineLoading.value = true;
     lineLoadError.value = '';
@@ -804,6 +1113,7 @@ async function loadAreaLines(adcodes: string[], level: AreaLevel, queryKey: stri
             if (token !== lineLoadSeq || !map) return;
             if (res?.code !== 200) {
                 lineLoadError.value = res?.msg || '区域线路加载失败，请稍后重试';
+                setAreaDrillLocked(false);
                 return;
             }
             if (!lineProgress.value.total) lineProgress.value.total = res.total ?? 0;
@@ -826,9 +1136,11 @@ async function loadAreaLines(adcodes: string[], level: AreaLevel, queryKey: stri
                 break;
             }
         }
+        if (token === lineLoadSeq && loadedQueryKey.value === queryKey) setAreaDrillLocked(true);
     } catch (e) {
         if (token === lineLoadSeq) {
             lineLoadError.value = '线路数据加载失败，请稍后重试';
+            setAreaDrillLocked(false);
             console.warn('[areaLayer] 区域线路加载失败：', e);
         }
     } finally {
@@ -907,6 +1219,7 @@ const areaLoading = ref(false);
 const areaChildrenCount = ref(0);
 const areaScope = ref<AreaScope>({ adcode: '100000', name: '中华人民共和国', level: 'country' });
 const areaTrail = ref<AreaScope[]>([{ adcode: '100000', name: '中华人民共和国', level: 'country' }]);
+const lineDisplayActive = ref(false);
 
 const areaHint = computed(() => {
     if (areaLoading.value) return '正在加载下级…';
@@ -916,6 +1229,7 @@ const areaHint = computed(() => {
             ? `正在加载线路 ${Math.min(100, Math.round((loaded / total) * 100))}%`
             : '正在加载线路…';
     }
+    if (lineDisplayActive.value) return '线路展示已就绪 · 当前区域已锁定';
     if (hoverArea.value) {
         if (!multiSelect.value) return hoverArea.value;
         return selectedAdcodeSet.value.has(hoverCode)
@@ -950,6 +1264,7 @@ function ringArea(ring: number[]): number {
 }
 
 function setHoverArea(adcode: string, name: string) {
+    if (lineDisplayActive.value) return;
     if (hoverCode === adcode) return;
     const prev = hoverCode;
     hoverCode = adcode;
@@ -1031,12 +1346,13 @@ async function renderArea(adcode: string, precision: 'overview' | 'detail') {
                 const poly = new AMap.Polygon({
                     path,
                     ...AREA_STYLE.default,
-                    cursor: 'pointer',
+                    cursor: lineDisplayActive.value ? 'default' : 'pointer',
                 });
                 poly.on('mouseover', () => setHoverArea(code, item.name));
                 poly.on('mouseout', () => clearHoverArea(code));
                 poly.on('click', () => {
                     lastAreaClickAt = Date.now();
+                    if (lineDisplayActive.value) return;
                     if (multiSelect.value) {
                         toggleSelectArea({
                             adcode: code,
@@ -1148,6 +1464,7 @@ async function initMap() {
 
     map.setFeatures(['bg', 'point', 'road', 'building']);
     map.on('click', onMapClick);
+    map.on('hotspotclick', onHotspotClick);
     map.on('mouseout', () => {
         if (hoverCode) clearHoverArea(hoverCode);
     });
@@ -1160,6 +1477,14 @@ onMounted(initMap);
 onUnmounted(() => {
     clearAreaLines();
     clearAreaLayer();
+    if (pickedPlaceMarker) {
+        map?.remove(pickedPlaceMarker);
+        pickedPlaceMarker = null;
+    }
+    if (pickedPlaceCircle) {
+        map?.remove(pickedPlaceCircle);
+        pickedPlaceCircle = null;
+    }
     map?.destroy();
 });
 

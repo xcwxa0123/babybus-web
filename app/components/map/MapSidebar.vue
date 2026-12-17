@@ -41,19 +41,19 @@
             <!-- 区域行动卡：支持单区下钻模式 & 多选模式开关 -->
             <div class="panel-header" :class="{ 'is-loading': loading, 'is-multi': multiSelect }">
                 <div class="scope-card-meta">
-                    <label class="multi-toggle" :class="{ disabled: loading }">
+                    <label class="multi-toggle" :class="{ disabled: loading || areaLocked }">
                         <span>多选区域</span>
                         <el-switch
                             :model-value="multiSelect"
                             size="small"
-                            :disabled="loading"
+                            :disabled="loading || areaLocked"
                             @update:model-value="emit('update:multiSelect', Boolean($event))"
                         />
                     </label>
                     <div class="scope-stat-wrap">
                         <span class="scope-card-stat">{{ statusBadgeText }}</span>
                         <button
-                            v-if="multiSelect && selectedAreas.length > 0 && !loading"
+                            v-if="multiSelect && selectedAreas.length > 0 && !loading && !areaLocked"
                             type="button"
                             class="clear-selected-btn"
                             @click="emit('clear-selected-areas')"
@@ -65,7 +65,10 @@
 
                 <!-- 多选模式下展示已勾选区域标签 -->
                 <div v-if="multiSelect" class="multi-selection-box">
-                    <div v-if="areaChildrenCount === 0" class="multi-empty-hint">
+                    <div v-if="areaLocked" class="multi-empty-hint">
+                        当前线路视图已锁定区域选择
+                    </div>
+                    <div v-else-if="areaChildrenCount === 0" class="multi-empty-hint">
                         当前已是末级，可先返回上一级后再点选多个区域
                     </div>
                     <div v-else-if="selectedAreas.length === 0" class="multi-empty-hint">
@@ -81,7 +84,7 @@
                             <button
                                 type="button"
                                 class="chip-remove"
-                                :disabled="loading"
+                                :disabled="loading || areaLocked"
                                 :title="`取消选中 ${area.name}`"
                                 @click="emit('remove-selected-area', area.adcode)"
                             >
@@ -113,20 +116,20 @@
             <div class="panel-body">
                 <div class="panel-subhead">
                     <span class="subhead-title">线路列表</span>
-                    <span class="count-badge">{{ lines.length }}</span>
+                    <span class="count-badge">{{ displayLines.length }}</span>
                 </div>
 
-                <div v-if="loading && lines.length === 0" class="state-msg">
+                <div v-if="loading && displayLines.length === 0" class="state-msg">
                     正在加载{{ multiSelect ? '所选区域' : `「${areaScope.name}」` }}线路数据…
                 </div>
                 <div v-else-if="loadError" class="state-msg error">{{ loadError }}</div>
-                <div v-else-if="lines.length === 0" class="state-msg">
+                <div v-else-if="displayLines.length === 0" class="state-msg">
                     {{ emptyStateText }}
                 </div>
 
                 <div v-else ref="listScrollbarRef" class="panel-scrollbar">
                     <div
-                        v-for="line in lines"
+                        v-for="line in displayLines"
                         :key="line.id"
                         :data-line-id="line.id"
                         class="line-item"
@@ -190,10 +193,13 @@ const props = defineProps<{
     areaScope: AreaScope;
     areaTrail: AreaScope[];
     areaLoading: boolean;
+    areaLocked: boolean;
     areaChildrenCount: number;
     multiSelect: boolean;
     selectedAreas: AreaScope[];
     lines: BusLine[];
+    displayLines: BusLine[];
+    nearbyFilterActive: boolean;
     activeId: string | null;
     loading: boolean;
     loadError: string;
@@ -243,6 +249,7 @@ const isQueryButtonDisabled = computed(() => {
 
 const scopeSubtitle = computed(() => {
     if (props.areaLoading) return '正在加载下级行政区边界…';
+    if (props.areaLocked) return '线路视图已加载 · 当前区域已锁定';
     if (props.multiSelect) {
         return props.areaChildrenCount > 0
             ? '多选模式已开启 · 点击地图勾选或取消区域'
@@ -264,7 +271,7 @@ const statusBadgeText = computed(() => {
             : '未选区域';
     }
     if (isCurrentQueryLoaded.value) {
-        return `已加载 ${props.lines.length} 条`;
+        return `已加载 ${props.displayLines.length} 条`;
     }
     if (props.hasQueriedCurrentScope && props.lines.length === 0) {
         return '暂无入库线路';
@@ -299,6 +306,7 @@ const actionButtonText = computed(() => {
 
 const emptyStateText = computed(() => {
     if (props.hasQueriedCurrentScope) {
+        if (props.nearbyFilterActive) return '当前半径范围内暂未命中线路。';
         return props.multiSelect
             ? '所选区域暂未查到公交线路，可调整选中范围后再试。'
             : `「${props.areaScope.name}」暂未查到公交线路，可点击地图切换其它区域。`;

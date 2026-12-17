@@ -20,6 +20,7 @@
             <div v-show="collapsed" class="detail-title-mini">
                 <span class="color-dot"></span>
                 <span>{{ line.name }}</span>
+                <small>{{ line.busstops?.length ?? 0 }} 站</small>
             </div>
             <div class="detail-header-actions">
                 <el-button
