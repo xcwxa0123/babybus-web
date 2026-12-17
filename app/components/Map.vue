@@ -11,8 +11,12 @@
             :multi-select="multiSelect"
             :selected-areas="selectedAreas"
             :lines="lines"
-            :display-lines="sidebarLines"
             :nearby-filter-active="nearbyFilterEnabled"
+            :nearby-line-ids="nearbyLineIds"
+            :nearby-center="nearbyCenter"
+            :nearby-radius="nearbyRadius"
+            :nearby-source-ready="hasNearbySource"
+            :nearby-results="nearbyResults"
             :active-id="activeId"
             :loading="lineLoading"
             :load-error="lineLoadError"
@@ -28,82 +32,21 @@
             @select-line="doSelect"
             @preview-line="previewLine"
             @unpreview-line="unpreviewLine"
+            @toggle-nearby-filter="toggleNearbyFilter"
+            @nearby-radius-change="changeNearbyRadius"
         />
 
         <!-- 右：地图主画布 -->
         <div class="map-main" :class="{ 'is-satellite': isSatellite }">
             <div ref="mapRef" class="map"></div>
 
-            <section class="nearby-panel" @pointerdown.stop @click.stop @wheel.stop>
-                <div class="nearby-panel-heading">
-                    <span class="nearby-kicker">NEARBY TRANSIT</span>
-                    <button
-                        type="button"
-                        class="nearby-switch"
-                        :class="{ 'is-on': nearbyFilterEnabled }"
-                        :disabled="!nearbyCenter || !hasNearbySource || lineLoading"
-                        :aria-pressed="nearbyFilterEnabled"
-                        @click="toggleNearbyFilter"
-                    >
-                        <span class="nearby-switch-track"><i></i></span>
-                        <span>{{ nearbyFilterEnabled ? '筛选中' : '范围筛选' }}</span>
-                    </button>
+            <div class="map-title-tag">
+                <span class="map-title-mark" aria-hidden="true">↗</span>
+                <div>
+                    <span class="map-title-eyebrow">CITY TRANSIT ATLAS</span>
+                    <h1>公交地图</h1>
                 </div>
-                <label class="nearby-slider-label" for="nearby-radius">
-                    <span>搜索半径</span>
-                    <span>{{ nearbyRadius }} 公里</span>
-                </label>
-                <input
-                    id="nearby-radius"
-                    class="nearby-slider"
-                    type="range"
-                    min="1"
-                    max="5"
-                    step="1"
-                    :value="nearbyRadius"
-                    :disabled="!nearbyCenter"
-                    :style="{ '--range-progress': `${((nearbyRadius - 1) / 4) * 100}%` }"
-                    aria-label="附近公交搜索半径，1 到 5 公里"
-                    @input="changeNearbyRadius"
-                />
-                <div class="nearby-range-ends"><span>1 km</span><span>5 km</span></div>
-
-                <div class="nearby-results-head">
-                    <span>{{ nearbyCenter ? (hasNearbySource ? (nearbyFilterEnabled ? '范围内公交' : '已选中心点') : '先查询线路数据') : '点击地图选择中心点' }}</span>
-                    <span v-if="nearbyCenter && hasNearbySource && nearbyFilterEnabled" class="nearby-result-count">
-                        {{ nearbyResults.stopCount }} 站 · {{ nearbyResults.lineCount }} 线
-                    </span>
-                </div>
-                <div v-if="nearbyCenter && hasNearbySource && nearbyFilterEnabled" class="nearby-results-scroll">
-                    <div v-if="nearbyResults.lines.length" class="nearby-line-list">
-                        <button
-                            v-for="line in nearbyResults.lines.slice(0, 8)"
-                            :key="line.id"
-                            type="button"
-                            class="nearby-line-row"
-                            @click="doSelect(line.id)"
-                        >
-                            <span class="nearby-line-name" :title="line.name">{{ line.name }}</span>
-                            <span class="nearby-line-stops">{{ line.nearbyStopCount }} 站</span>
-                        </button>
-                        <div v-if="nearbyResults.lineCount > 8" class="nearby-more">
-                            另有 {{ nearbyResults.lineCount - 8 }} 条线路
-                        </div>
-                    </div>
-                    <div v-else class="nearby-empty">这个范围内暂时没有收录公交线路</div>
-
-                    <div v-if="nearbyResults.stations.length" class="nearby-station-list">
-                        <div class="nearby-subhead">最近站点</div>
-                        <div v-for="station in nearbyResults.stations.slice(0, 4)" :key="station.id" class="nearby-station-row">
-                            <span>{{ station.name }}</span>
-                            <span>{{ station.distanceKm.toFixed(2) }} km</span>
-                        </div>
-                    </div>
-                </div>
-                <div v-else-if="nearbyCenter" class="nearby-no-source">
-                    {{ hasNearbySource ? '开启范围筛选后，仅显示圆内站点及经过线路。' : '附近筛选使用当前已加载线路的站点。请先在左侧加载线路，再选择地图位置。' }}
-                </div>
-            </section>
+            </div>
 
             <!-- 顶部浮层栏：居中区域面包屑 + 右上角底图切换（网格自适应，避免窄屏碰撞） -->
             <div class="map-top-hud">
@@ -292,11 +235,7 @@ const nearbyResults = computed(() => {
         lines: matchedLines,
     };
 });
-const sidebarLines = computed(() => {
-    if (!nearbyFilterEnabled.value) return lines.value;
-    const ids = new Set(nearbyResults.value.lines.map((line) => line.id));
-    return lines.value.filter((line) => ids.has(line.id));
-});
+const nearbyLineIds = computed(() => new Set(nearbyResults.value.lines.map((line) => line.id)));
 const activeId = ref<string | null>(null);
 const bottombarCollapsed = ref(true);
 const detailLine = ref<BusLine | null>(null);
@@ -386,6 +325,8 @@ const stopLinesById = new Map<string, Map<string, LineCandidate>>();
 let unfilteredLineLayers: Record<string, LineLayer> | null = null;
 let nearbyUiSnapshot: NearbyUiSnapshot | null = null;
 let nearbyStopOverlays: any[] = [];
+let nearbyPreviewOverlay: any = null;
+let nearbyPreviewLineId: string | null = null;
 
 // ── 几何与颜色工具 ──
 function lerpHex(a: string, b: string, t: number): string {
@@ -548,14 +489,37 @@ function restoreAllLines() {
     Object.keys(lineLayers).forEach((id) => applyStyle(id, STYLE.default));
 }
 
+function clearNearbyPreview() {
+    if (nearbyPreviewOverlay) map?.remove(nearbyPreviewOverlay);
+    nearbyPreviewOverlay = null;
+    nearbyPreviewLineId = null;
+}
+
 function previewLine(busId: string) {
     if (activeId.value === busId) return;
+    if (nearbyFilterEnabled.value && !nearbyLineIds.value.has(busId)) {
+        clearNearbyPreview();
+        const line = linesById.get(busId);
+        if (!line || !map) return;
+        nearbyPreviewOverlay = createLinePolyline(line, line.color || '#a9701f').polyline;
+        nearbyPreviewLineId = busId;
+        nearbyPreviewOverlay.setOptions(STYLE.preview);
+        map.add(nearbyPreviewOverlay);
+        dimOthers(activeId.value, new Set([busId]));
+        return;
+    }
     applyStyle(busId, STYLE.preview);
     dimOthers(activeId.value, new Set([busId]));
 }
 
 function unpreviewLine(busId: string) {
     if (activeId.value === busId) return;
+    if (nearbyPreviewLineId === busId) {
+        clearNearbyPreview();
+        if (activeId.value) dimOthers(activeId.value);
+        else restoreAllLines();
+        return;
+    }
     applyStyle(busId, STYLE.default);
     if (activeId.value) dimOthers(activeId.value);
     else restoreAllLines();
@@ -563,9 +527,19 @@ function unpreviewLine(busId: string) {
 
 function clearSelection() {
     candidatePopup.value.visible = false;
+    clearNearbyPreview();
     if (activeId.value) {
-        removeStations(activeId.value);
+        const previousId = activeId.value;
+        removeStations(previousId);
+        removeGradient(previousId);
         activeId.value = null;
+        if (nearbyFilterEnabled.value && !nearbyLineIds.value.has(previousId)) {
+            const layer = lineLayers[previousId];
+            if (layer) {
+                map?.remove(layerOverlays({ [previousId]: layer }));
+                delete lineLayers[previousId];
+            }
+        }
         restoreAllLines();
     }
     detailLine.value = null;
@@ -575,17 +549,28 @@ function clearSelection() {
     bottombarCollapsed.value = true;
 }
 
-function doSelect(busId: string) {
+function doSelect(busId: string, origin?: 'nearby') {
     if (candidatePopup.value.visible) candidatePopup.value.visible = false;
     if (activeId.value === busId) {
         clearSelection();
         return;
     }
-    selectById(busId);
+    selectById(busId, origin !== 'nearby');
 }
 
 function highlightLine(busId: string) {
-    if (activeId.value) removeStations(activeId.value);
+    clearNearbyPreview();
+    if (activeId.value) {
+        const previousId = activeId.value;
+        removeStations(previousId);
+        if (nearbyFilterEnabled.value && previousId !== busId && !nearbyLineIds.value.has(previousId)) {
+            const previousLayer = lineLayers[previousId];
+            if (previousLayer) {
+                map?.remove(layerOverlays({ [previousId]: previousLayer }));
+                delete lineLayers[previousId];
+            }
+        }
+    }
 
     if (!lineLayers[busId]) {
         const line = linesById.get(busId);
@@ -602,12 +587,12 @@ function highlightLine(busId: string) {
     addGradient(busId);
 
     const layer = lineLayers[busId];
-    if (layer?.polyline && map && !nearbyFilterEnabled.value) {
+    if (layer?.polyline && map) {
         map.setFitView(layer.polyline, false, [60, 60, 220, 60]);
     }
 }
 
-function selectById(busId: string) {
+function selectById(busId: string, scrollSidebar = true) {
     highlightLine(busId);
 
     const line = linesById.get(busId);
@@ -617,7 +602,7 @@ function selectById(busId: string) {
     currentDisplay.value = line ?? null;
     bottombarCollapsed.value = true;
 
-    setTimeout(() => sidebarRef.value?.scrollToLine(busId), 260);
+    if (scrollSidebar) setTimeout(() => sidebarRef.value?.scrollToLine(busId), 260);
 }
 
 function toggleReverse() {
@@ -723,6 +708,7 @@ function handleLineClick(busId: string, lnglat: any, e: any) {
 }
 
 function onMapClick(event: any) {
+    if (nearbyFilterEnabled.value) return;
     if (Date.now() - lastLineClickAt < 200 || Date.now() - lastHotspotAt < 80) return;
     if (Date.now() - lastAreaClickAt < 200) return;
     const lng = Number(event?.lnglat?.getLng?.() ?? event?.lnglat?.lng);
@@ -735,6 +721,7 @@ function onMapClick(event: any) {
 }
 
 function onHotspotClick(event: any) {
+    if (nearbyFilterEnabled.value) return;
     lastHotspotAt = Date.now();
     if (Date.now() - lastLineClickAt < 200 || Date.now() - lastAreaClickAt < 200) return;
     const lng = Number(event?.lnglat?.getLng?.() ?? event?.lnglat?.lng);
@@ -786,8 +773,8 @@ function showPickedPlace(lng: number, lat: number) {
     if (nearbyFilterEnabled.value) refreshNearbyViewLayers();
 }
 
-function changeNearbyRadius(event: Event) {
-    nearbyRadius.value = Number((event.target as HTMLInputElement).value);
+function changeNearbyRadius(radius: number) {
+    nearbyRadius.value = radius;
     pickedPlaceCircle?.setRadius(nearbyRadius.value * 1000);
     if (nearbyFilterEnabled.value) refreshNearbyViewLayers();
 }
@@ -861,6 +848,7 @@ function removeNearbyViewLayers() {
 
 function refreshNearbyViewLayers() {
     if (!map || !nearbyFilterEnabled.value) return;
+    clearNearbyPreview();
     removeNearbyViewLayers();
 
     const nearbyLineIds = new Set(nearbyResults.value.lines.map((line) => line.id));
@@ -897,6 +885,7 @@ function refreshNearbyViewLayers() {
 function toggleNearbyFilter() {
     if (!nearbyFilterEnabled.value) {
         if (!map || !nearbyCenter.value || !hasNearbySource.value) return;
+        clearNearbyPreview();
         nearbyUiSnapshot = {
             activeId: activeId.value,
             detailLine: detailLine.value,
@@ -921,6 +910,7 @@ function toggleNearbyFilter() {
         return;
     }
 
+    clearNearbyPreview();
     removeNearbyViewLayers();
     nearbyFilterEnabled.value = false;
     if (pickedPlaceCircle) map?.remove(pickedPlaceCircle);

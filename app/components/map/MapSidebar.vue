@@ -116,24 +116,27 @@
             <div class="panel-body">
                 <div class="panel-subhead">
                     <span class="subhead-title">线路列表</span>
-                    <span class="count-badge">{{ displayLines.length }}</span>
+                    <span class="count-badge">{{ lines.length }}</span>
                 </div>
 
-                <div v-if="loading && displayLines.length === 0" class="state-msg">
+                <div v-if="loading && lines.length === 0" class="state-msg">
                     正在加载{{ multiSelect ? '所选区域' : `「${areaScope.name}」` }}线路数据…
                 </div>
                 <div v-else-if="loadError" class="state-msg error">{{ loadError }}</div>
-                <div v-else-if="displayLines.length === 0" class="state-msg">
+                <div v-else-if="lines.length === 0" class="state-msg">
                     {{ emptyStateText }}
                 </div>
 
                 <div v-else ref="listScrollbarRef" class="panel-scrollbar">
                     <div
-                        v-for="line in displayLines"
+                        v-for="line in lines"
                         :key="line.id"
                         :data-line-id="line.id"
                         class="line-item"
-                        :class="{ active: activeId === line.id }"
+                        :class="{
+                            active: activeId === line.id,
+                            'is-outside-nearby': nearbyFilterActive && !nearbyLineIds.has(line.id),
+                        }"
                         :style="{
                             '--line-color': line.color,
                             '--line-gradient': gradientOf(line.color, line.color2),
@@ -162,18 +165,108 @@
             </div>
         </div>
 
-        <!-- 站点/周边：保留扩展入口 -->
-        <div v-show="sideTab !== 'lines'" class="side-body side-ph">
-            <div class="ph-badge">{{ sideTab === 'stops' ? '站点查询' : '周边查询' }}</div>
+        <div v-show="sideTab === 'stops'" class="side-body side-ph">
+            <div class="ph-badge">站点查询</div>
             <p class="ph-title">即将上线</p>
-            <p class="ph-sub">这个模块还在筹备中，先在地图上探索线路吧</p>
+            <p class="ph-sub">先在周边查询中查看当前线路数据覆盖的站点</p>
+        </div>
+
+        <div v-show="sideTab === 'around'" class="side-body nearby-side-body">
+            <section class="nearby-panel">
+                <div class="nearby-panel-heading">
+                    <div class="nearby-heading-copy">
+                        <span class="nearby-kicker">NEARBY TRANSIT</span>
+                        <span class="nearby-heading-title">周边线路与站点</span>
+                    </div>
+                    <button
+                        type="button"
+                        class="nearby-switch"
+                        :class="{ 'is-on': nearbyFilterActive }"
+                        :disabled="!nearbyCenter || !nearbySourceReady || loading"
+                        :aria-pressed="nearbyFilterActive"
+                        @click="emit('toggle-nearby-filter')"
+                    >
+                        <span class="nearby-switch-track"><i></i></span>
+                        <span>{{ nearbyFilterActive ? '地图筛选中' : '地图筛选' }}</span>
+                    </button>
+                </div>
+
+                <label class="nearby-slider-label" for="nearby-radius">
+                    <span>搜索半径</span>
+                    <span>{{ nearbyRadius }} 公里</span>
+                </label>
+                <input
+                    id="nearby-radius"
+                    class="nearby-slider"
+                    type="range"
+                    min="1"
+                    max="5"
+                    step="1"
+                    :value="nearbyRadius"
+                    :disabled="!nearbyCenter"
+                    :style="{ '--range-progress': `${((nearbyRadius - 1) / 4) * 100}%` }"
+                    aria-label="附近公交搜索半径，1 到 5 公里"
+                    @input="onRadiusInput"
+                />
+                <div class="nearby-range-ends"><span>1 km</span><span>5 km</span></div>
+
+                <div class="nearby-results-head">
+                    <span>{{ nearbyCenter ? (nearbySourceReady ? `中心点 · ${nearbyRadius} km` : '等待线路站点数据') : '点击地图选择中心点' }}</span>
+                    <span v-if="nearbyCenter && nearbySourceReady" class="nearby-result-count">
+                        {{ nearbyResults.stopCount }} 站 · {{ nearbyResults.lineCount }} 线
+                    </span>
+                </div>
+
+                <div v-if="!nearbyCenter" class="nearby-empty nearby-guidance">
+                    在地图上点选一个位置，再按 1–5 公里半径查找附近站点与线路。
+                </div>
+                <div v-else-if="!nearbySourceReady" class="nearby-empty nearby-guidance">
+                    请先在「线路查询」加载线路数据，周边搜索会使用已加载线路中的站点。
+                </div>
+                <div v-else class="nearby-results-scroll">
+                    <div v-if="nearbyResults.lines.length" class="nearby-line-list">
+                        <button
+                            v-for="line in nearbyResults.lines"
+                            :key="line.id"
+                            type="button"
+                            class="nearby-line-row"
+                            :class="{ active: activeId === line.id }"
+                            @mouseenter="emit('preview-line', line.id)"
+                            @mouseleave="emit('unpreview-line', line.id)"
+                            @click="emit('select-line', line.id, 'nearby')"
+                        >
+                            <span class="nearby-line-name" :title="line.name">{{ line.name }}</span>
+                            <span class="nearby-line-stops">{{ line.nearbyStopCount }} 站</span>
+                        </button>
+                    </div>
+                    <div v-else class="nearby-empty">这个范围内暂时没有收录公交线路</div>
+
+                    <div v-if="nearbyResults.stations.length" class="nearby-station-list">
+                        <div class="nearby-subhead">范围内站点 · 按距离排序</div>
+                        <div
+                            v-for="station in nearbyResults.stations.slice(0, 24)"
+                            :key="station.id"
+                            class="nearby-station-row"
+                        >
+                            <span :title="station.name">{{ station.name }}</span>
+                            <span>{{ station.distanceKm.toFixed(2) }} km</span>
+                        </div>
+                        <div v-if="nearbyResults.stations.length > 24" class="nearby-more">
+                            还有 {{ nearbyResults.stations.length - 24 }} 个站点
+                        </div>
+                    </div>
+                </div>
+                <p class="nearby-filter-note" :class="{ 'is-active': nearbyFilterActive }">
+                    {{ nearbyFilterActive ? '地图仅保留范围内线路与站点；关闭后恢复原线路视图。' : '打开地图筛选后，地图只显示范围内站点及经过线路。' }}
+                </p>
+            </section>
         </div>
     </aside>
 </template>
 
 <script setup lang="ts">
 import { Aim, Close, Refresh } from '@element-plus/icons-vue';
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { levelText } from '~/utils/busline';
 import {
     gradientOf,
@@ -189,6 +282,10 @@ const SIDE_TABS: { key: SideTabKey; label: string }[] = [
     { key: 'around', label: '周边查询' },
 ];
 
+type NearbyStation = { id: string; name: string; distanceKm: number; lng: number; lat: number };
+type NearbyLine = { id: string; name: string; nearbyStopCount: number };
+type NearbyResults = { stopCount: number; lineCount: number; stations: NearbyStation[]; lines: NearbyLine[] };
+
 const props = defineProps<{
     areaScope: AreaScope;
     areaTrail: AreaScope[];
@@ -198,8 +295,12 @@ const props = defineProps<{
     multiSelect: boolean;
     selectedAreas: AreaScope[];
     lines: BusLine[];
-    displayLines: BusLine[];
     nearbyFilterActive: boolean;
+    nearbyLineIds: Set<string>;
+    nearbyCenter: { lng: number; lat: number } | null;
+    nearbyRadius: number;
+    nearbySourceReady: boolean;
+    nearbyResults: NearbyResults;
     activeId: string | null;
     loading: boolean;
     loadError: string;
@@ -215,13 +316,21 @@ const emit = defineEmits<{
     'remove-selected-area': [adcode: string];
     'clear-selected-areas': [];
     'query-or-stop': [];
-    'select-line': [busId: string];
+    'select-line': [busId: string, origin?: 'nearby'];
     'preview-line': [busId: string];
     'unpreview-line': [busId: string];
+    'toggle-nearby-filter': [];
+    'nearby-radius-change': [radius: number];
 }>();
 
 const sideTab = ref<SideTabKey>('lines');
 const listScrollbarRef = ref<HTMLElement | null>(null);
+
+watch(sideTab, async (tab) => {
+    if (tab !== 'lines' || !props.activeId) return;
+    await nextTick();
+    scrollToLine(props.activeId, false);
+});
 
 const parentScopeName = computed(() => {
     if (props.areaTrail.length <= 1) return '';
@@ -271,7 +380,7 @@ const statusBadgeText = computed(() => {
             : '未选区域';
     }
     if (isCurrentQueryLoaded.value) {
-        return `已加载 ${props.displayLines.length} 条`;
+        return `已加载 ${props.lines.length} 条`;
     }
     if (props.hasQueriedCurrentScope && props.lines.length === 0) {
         return '暂无入库线路';
@@ -306,7 +415,6 @@ const actionButtonText = computed(() => {
 
 const emptyStateText = computed(() => {
     if (props.hasQueriedCurrentScope) {
-        if (props.nearbyFilterActive) return '当前半径范围内暂未命中线路。';
         return props.multiSelect
             ? '所选区域暂未查到公交线路，可调整选中范围后再试。'
             : `「${props.areaScope.name}」暂未查到公交线路，可点击地图切换其它区域。`;
@@ -320,7 +428,9 @@ const emptyStateText = computed(() => {
     return '点击右侧地图区域逐级下钻，或开启「多选区域」勾选多个板块一起查询。';
 });
 
-function scrollToLine(busId: string) {
+async function scrollToLine(busId: string, switchToLines = true) {
+    if (switchToLines) sideTab.value = 'lines';
+    await nextTick();
     const escapedId =
         typeof CSS !== 'undefined' && CSS.escape
             ? CSS.escape(busId)
@@ -337,6 +447,10 @@ function scrollToLine(busId: string) {
     else if (itemBottom > visibleBottom) {
         container.scrollTo({ top: itemBottom - container.clientHeight + 8, behavior: 'smooth' });
     }
+}
+
+function onRadiusInput(event: Event) {
+    emit('nearby-radius-change', Number((event.target as HTMLInputElement).value));
 }
 
 defineExpose({ scrollToLine });

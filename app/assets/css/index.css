@@ -31,6 +31,119 @@
     margin: 0;
     padding: 0;
     box-sizing: border-box;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(169, 112, 31, .56) transparent;
+}
+
+*::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+    min-height: 28px;
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-image: linear-gradient(
+        to bottom,
+        rgba(169, 112, 31, var(--scroll-top-alpha, 1)) 0%,
+        rgba(169, 112, 31, .58) 30%,
+        rgba(169, 112, 31, .58) 70%,
+        rgba(169, 112, 31, var(--scroll-bottom-alpha, 1)) 100%
+    );
+    background-clip: padding-box;
+}
+
+*::-webkit-scrollbar-thumb:horizontal {
+    background-image: linear-gradient(
+        to right,
+        rgba(169, 112, 31, var(--scroll-left-alpha, 1)) 0%,
+        rgba(169, 112, 31, .58) 30%,
+        rgba(169, 112, 31, .58) 70%,
+        rgba(169, 112, 31, var(--scroll-right-alpha, 1)) 100%
+    );
+}
+
+*::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(169, 112, 31, .78);
+}
+
+/* The viewport scrollbar is painted from the root element in Chromium; style it explicitly. */
+html,
+body {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(169, 112, 31, .56) transparent;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+html::-webkit-scrollbar-track,
+body::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+html::-webkit-scrollbar-thumb,
+body::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-image: linear-gradient(
+        to bottom,
+        rgba(169, 112, 31, var(--scroll-top-alpha, 1)) 0%,
+        rgba(169, 112, 31, .58) 30%,
+        rgba(169, 112, 31, .58) 70%,
+        rgba(169, 112, 31, var(--scroll-bottom-alpha, 1)) 100%
+    );
+    background-clip: padding-box;
+}
+
+html::-webkit-scrollbar-thumb:horizontal,
+body::-webkit-scrollbar-thumb:horizontal {
+    background-image: linear-gradient(
+        to right,
+        rgba(169, 112, 31, var(--scroll-left-alpha, 1)) 0%,
+        rgba(169, 112, 31, .58) 30%,
+        rgba(169, 112, 31, .58) 70%,
+        rgba(169, 112, 31, var(--scroll-right-alpha, 1)) 100%
+    );
+}
+
+/* Element Plus 使用自绘滚动条，复用相同的端点渐隐变量。 */
+.el-scrollbar__bar.is-vertical .el-scrollbar__thumb {
+    background-color: transparent;
+    background-image: linear-gradient(
+        to bottom,
+        rgba(169, 112, 31, var(--scroll-top-alpha, 1)) 0%,
+        rgba(169, 112, 31, .58) 30%,
+        rgba(169, 112, 31, .58) 70%,
+        rgba(169, 112, 31, var(--scroll-bottom-alpha, 1)) 100%
+    );
+    opacity: 1;
+    transition: background-image .16s ease, opacity .16s ease;
+}
+
+.el-scrollbar__bar.is-horizontal .el-scrollbar__thumb {
+    background-color: transparent;
+    background-image: linear-gradient(
+        to right,
+        rgba(169, 112, 31, var(--scroll-left-alpha, 1)) 0%,
+        rgba(169, 112, 31, .58) 30%,
+        rgba(169, 112, 31, .58) 70%,
+        rgba(169, 112, 31, var(--scroll-right-alpha, 1)) 100%
+    );
+    opacity: 1;
+    transition: background-image .16s ease, opacity .16s ease;
+}
+
+.el-scrollbar__bar:hover .el-scrollbar__thumb {
+    opacity: 1;
 }
 
 html {

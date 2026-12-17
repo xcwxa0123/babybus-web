@@ -547,8 +547,6 @@
     padding: 6px 16px 10px;
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(180, 160, 120, .4) transparent;
 }
 .dashboard .task-item { padding: 8px 4px; }
 .dashboard .task-top { margin-bottom: 7px; }

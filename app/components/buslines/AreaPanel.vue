@@ -11,7 +11,8 @@
 
 		<el-table ref="tableRef" v-loading="loading" :data="areaList" row-key="adcode" lazy :load="loadChildren"
 			:tree-props="{ children: 'children', hasChildren: 'hasChildren' }" :show-header="false"
-			:row-class-name="rowClass" max-height="62vh" @row-click="(row: any) => emit('select', row)">
+			:row-class-name="rowClass" max-height="62vh" scrollbar-always-on
+			@row-click="(row: any) => emit('select', row)">
 			<template #empty>
 				<div class="empty">
 					<div class="empty-icon"></div>
